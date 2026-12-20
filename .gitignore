@@ -1,0 +1,26 @@
+# Environment & Secrets
+.env
+.env.local
+.env.*.local
+
+# Java / Maven / IntelliJ
+**/target/
+*.jar
+*.war
+.idea/
+*.iml
+out/
+
+# Node / React / NestJS
+**/node_modules/
+**/dist/
+npm-debug.log*
+
+# Flutter / Dart
+**/.dart_tool/
+**/build/
+
+# OS & Logs
+.DS_Store
+Thumbs.db
+*.log

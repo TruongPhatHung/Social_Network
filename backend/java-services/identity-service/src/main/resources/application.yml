@@ -1,0 +1,33 @@
+server:
+  port: ${SERVER_PORT:8081}
+
+spring:
+  application:
+    name: identity-service
+  datasource:
+    url: jdbc:postgresql://${IDENTITY_DB_HOST:127.0.0.1}:${IDENTITY_DB_PORT:5433}/${IDENTITY_DB_NAME:social_identity_dev}?sslmode=disable
+    username: ${IDENTITY_DB_USER:identity_app}
+    password: ${IDENTITY_DB_PASSWORD:change_me_identity_password}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+  jackson:
+    serialization:
+      write-dates-as-timestamps: false
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+
+app:
+  jwt:
+    issuer: ${JWT_ISSUER:social-platform-identity}
+    secret: ${JWT_SECRET:change_me_super_secret_jwt_key_at_least_32_chars_long}
+    access-expiration-seconds: ${JWT_ACCESS_EXPIRATION_SECONDS:900}
+    refresh-expiration-seconds: ${JWT_REFRESH_EXPIRATION_SECONDS:604800}
