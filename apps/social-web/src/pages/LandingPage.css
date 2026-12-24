@@ -1,0 +1,71 @@
+.landing-page {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.landing-topbar {
+  background: var(--color-surface);
+  border-bottom: 1px solid var(--color-border);
+  padding: 14px 32px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.landing-topbar-actions {
+  display: flex;
+  gap: 10px;
+}
+
+.landing-hero {
+  max-width: 960px;
+  margin: 64px auto;
+  padding: 0 24px;
+  display: grid;
+  gap: 28px;
+}
+
+.landing-badge {
+  width: fit-content;
+}
+
+.landing-title {
+  font-size: 40px;
+  line-height: 1.15;
+  margin: 0;
+  letter-spacing: -0.02em;
+}
+
+.landing-desc {
+  font-size: 17px;
+  color: var(--color-text-muted);
+  max-width: 640px;
+  margin: 0;
+}
+
+.landing-actions {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.landing-features {
+  margin-top: 16px;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.landing-feature-title {
+  margin: 12px 0 6px;
+}
+
+@media (max-width: 840px) {
+  .landing-topbar {
+    padding: 14px 20px;
+  }
+  .landing-features {
+    grid-template-columns: 1fr;
+  }
+}

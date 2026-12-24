@@ -1,0 +1,38 @@
+.register-page {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+}
+
+.register-card {
+  width: 100%;
+  max-width: 440px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  padding: 32px;
+  box-shadow: var(--shadow-md);
+}
+
+.register-brand {
+  margin-bottom: 20px;
+}
+
+.register-title {
+  font-size: 22px;
+}
+
+.register-subtitle {
+  margin-bottom: 20px;
+}
+
+.register-field-error {
+  font-size: 12px;
+  margin-top: 4px;
+}
+
+.register-footer {
+  margin-top: 20px;
+  text-align: center;
+}

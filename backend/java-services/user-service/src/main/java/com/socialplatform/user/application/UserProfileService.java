@@ -5,12 +5,15 @@ import com.socialplatform.user.domain.PrivacySetting;
 import com.socialplatform.user.domain.UserProfile;
 import com.socialplatform.user.domain.VisibilityLevel;
 import com.socialplatform.user.infrastructure.PrivacySettingRepository;
+import com.socialplatform.user.infrastructure.RelationshipStatus;
+import com.socialplatform.user.infrastructure.SocialServiceClient;
 import com.socialplatform.user.infrastructure.UserProfileRepository;
 import com.socialplatform.user.security.AuthenticatedUser;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.List;
 import java.util.UUID;
 
 @Service
@@ -18,10 +21,15 @@ public class UserProfileService {
 
     private final UserProfileRepository profileRepository;
     private final PrivacySettingRepository privacyRepository;
+    private final SocialServiceClient socialServiceClient;
 
-    public UserProfileService(UserProfileRepository profileRepository, PrivacySettingRepository privacyRepository) {
+    public UserProfileService(
+            UserProfileRepository profileRepository,
+            PrivacySettingRepository privacyRepository,
+            SocialServiceClient socialServiceClient) {
         this.profileRepository = profileRepository;
         this.privacyRepository = privacyRepository;
+        this.socialServiceClient = socialServiceClient;
     }
 
     @Transactional
@@ -76,9 +84,9 @@ public class UserProfileService {
     }
 
     @Transactional(readOnly = true)
-    public UserProfileResponse getProfileById(UUID targetUserId, AuthenticatedUser viewer) {
-        UserProfile profile = profileRepository.findById(targetUserId)
-                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "PROFILE_NOT_FOUND", "Khong tim thay ho so nguoi dung"));
+    public UserProfileResponse getProfileByIdentifier(String identifier, AuthenticatedUser viewer) {
+        UserProfile profile = resolveProfile(identifier);
+        UUID targetUserId = profile.getUserId();
         PrivacySetting privacy = privacyRepository.findById(targetUserId)
                 .orElseGet(() -> PrivacySetting.createDefault(targetUserId));
 
@@ -86,8 +94,15 @@ public class UserProfileService {
             return toFullResponse(profile, privacy);
         }
 
-        // Giai doan 2: ap dung policy co ban (quan he ban be/block se tich hop o Giai doan 3)
-        if (privacy.getProfileVisibility() != VisibilityLevel.PUBLIC) {
+        RelationshipStatus rel = socialServiceClient.getRelationship(viewer.userId(), targetUserId);
+
+        // Neu chu ho so da chan nguoi xem -> an hoan toan ho so
+        if (rel.blockedMe()) {
+            throw new ApiException(HttpStatus.NOT_FOUND, "PROFILE_NOT_FOUND", "Khong tim thay ho so nguoi dung");
+        }
+
+        // Neu nguoi xem da chan chu ho so hoac khong du quyen xem -> tra ve che do thu gon
+        if (rel.blockedByMe() || !canView(privacy.getProfileVisibility(), rel)) {
             return new UserProfileResponse(
                     profile.getUserId(),
                     profile.getUsername(),
@@ -106,7 +121,7 @@ public class UserProfileService {
             );
         }
 
-        var visibleDob = privacy.getBirthDateVisibility() == VisibilityLevel.PUBLIC ? profile.getDateOfBirth() : null;
+        var visibleDob = canView(privacy.getBirthDateVisibility(), rel) ? profile.getDateOfBirth() : null;
         return new UserProfileResponse(
                 profile.getUserId(),
                 profile.getUsername(),
@@ -123,6 +138,45 @@ public class UserProfileService {
                 profile.getCreatedAt(),
                 profile.getUpdatedAt()
         );
+    }
+
+    @Transactional(readOnly = true)
+    public List<UserSummaryResponse> getUserSummaries(List<UUID> userIds) {
+        if (userIds == null || userIds.isEmpty()) {
+            return List.of();
+        }
+        List<UUID> distinctIds = userIds.stream().distinct().limit(100).toList();
+        return profileRepository.findAllById(distinctIds).stream()
+                .map(p -> new UserSummaryResponse(
+                        p.getUserId(),
+                        p.getUsername(),
+                        p.getDisplayName(),
+                        p.getAvatarMediaId()
+                ))
+                .toList();
+    }
+
+    private boolean canView(VisibilityLevel level, RelationshipStatus rel) {
+        if (level == null || level == VisibilityLevel.PUBLIC) {
+            return true;
+        }
+        return switch (level) {
+            case PUBLIC -> true;
+            case FRIENDS -> rel.friend();
+            case FOLLOWERS -> rel.following() || rel.friend();
+            case PRIVATE -> false;
+        };
+    }
+
+    private UserProfile resolveProfile(String identifier) {
+        try {
+            UUID userId = UUID.fromString(identifier);
+            return profileRepository.findById(userId)
+                    .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "PROFILE_NOT_FOUND", "Khong tim thay ho so nguoi dung"));
+        } catch (IllegalArgumentException ex) {
+            return profileRepository.findByUsernameIgnoreCase(identifier)
+                    .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "PROFILE_NOT_FOUND", "Khong tim thay ho so nguoi dung"));
+        }
     }
 
     private UserProfile ensureProfileExists(AuthenticatedUser currentUser) {

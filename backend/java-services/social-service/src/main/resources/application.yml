@@ -1,0 +1,33 @@
+server:
+  port: ${SERVER_PORT:8083}
+
+spring:
+  application:
+    name: social-service
+  datasource:
+    url: jdbc:postgresql://${SOCIAL_DB_HOST:127.0.0.1}:${SOCIAL_DB_PORT:5433}/${SOCIAL_DB_NAME:social_social_dev}?sslmode=disable
+    username: ${SOCIAL_DB_USER:social_app}
+    password: ${SOCIAL_DB_PASSWORD:change_me_social_password}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+  jackson:
+    serialization:
+      write-dates-as-timestamps: false
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+
+app:
+  jwt:
+    issuer: ${JWT_ISSUER:social-platform-identity}
+    secret: ${JWT_SECRET:change_me_super_secret_jwt_key_at_least_32_chars_long}
+  internal:
+    api-key: ${INTERNAL_API_KEY:change_me_internal_service_key}

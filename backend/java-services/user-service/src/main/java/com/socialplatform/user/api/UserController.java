@@ -10,7 +10,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
-import java.util.UUID;
+import java.util.List;
 
 @RestController
 @RequestMapping("/api/v1/users")
@@ -48,10 +48,16 @@ public class UserController {
         return ResponseEntity.ok(userProfileService.updateMyPrivacy((AuthenticatedUser) authentication.getPrincipal(), request));
     }
 
+    @PostMapping("/batch")
+    public ResponseEntity<List<UserSummaryResponse>> getUserSummaries(
+            @Valid @RequestBody BatchUsersRequest request) {
+        return ResponseEntity.ok(userProfileService.getUserSummaries(request.userIds()));
+    }
+
     @GetMapping("/{id}")
     public ResponseEntity<UserProfileResponse> getProfileById(
-            @PathVariable("id") UUID id,
+            @PathVariable("id") String id,
             Authentication authentication) {
-        return ResponseEntity.ok(userProfileService.getProfileById(id, (AuthenticatedUser) authentication.getPrincipal()));
+        return ResponseEntity.ok(userProfileService.getProfileByIdentifier(id, (AuthenticatedUser) authentication.getPrincipal()));
     }
 }

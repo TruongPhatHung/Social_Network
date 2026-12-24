@@ -29,3 +29,7 @@ app:
   jwt:
     issuer: ${JWT_ISSUER:social-platform-identity}
     secret: ${JWT_SECRET:change_me_super_secret_jwt_key_at_least_32_chars_long}
+  internal:
+    api-key: ${INTERNAL_API_KEY:change_me_internal_service_key}
+  social:
+    base-url: ${SOCIAL_SERVICE_URL:http://localhost:8083}
