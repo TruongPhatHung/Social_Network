@@ -66,6 +66,17 @@ spring:
                 redis-rate-limiter.burstCapacity: 40
                 redis-rate-limiter.requestedTokens: 1
                 key-resolver: "#{@ipKeyResolver}"
+        - id: content-service
+          uri: ${CONTENT_SERVICE_URL:http://localhost:8084}
+          predicates:
+            - Path=/api/v1/posts,/api/v1/posts/**,/api/v1/feed,/api/v1/feed/**
+          filters:
+            - name: RequestRateLimiter
+              args:
+                redis-rate-limiter.replenishRate: 25
+                redis-rate-limiter.burstCapacity: 50
+                redis-rate-limiter.requestedTokens: 1
+                key-resolver: "#{@ipKeyResolver}"
 
 management:
   endpoints:

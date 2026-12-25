@@ -3,6 +3,7 @@ package com.socialplatform.social.application;
 import com.socialplatform.social.api.dto.FriendRequestResponse;
 import com.socialplatform.social.api.dto.RelationshipStatusResponse;
 import com.socialplatform.social.api.dto.SocialConnectionItem;
+import com.socialplatform.social.api.dto.SocialGraphSnapshotResponse;
 import com.socialplatform.social.api.dto.SocialStatsResponse;
 import com.socialplatform.social.domain.Follow;
 import com.socialplatform.social.domain.FollowId;
@@ -21,8 +22,10 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 @Service
@@ -61,7 +64,6 @@ public class SocialGraphService {
                     "Bạn đã gửi lời mời kết bạn cho người này rồi.");
         }
 
-        // Neu doi phuong da gui loi moi truoc do -> tu dong chap nhan ket ban luon
         Optional<FriendRequest> incoming = friendRequestRepository
                 .findByRequesterIdAndAddresseeIdAndStatus(targetId, me, FriendRequestStatus.PENDING);
         if (incoming.isPresent()) {
@@ -198,7 +200,6 @@ public class SocialGraphService {
     public SocialConnectionItem block(UUID me, UUID targetId) {
         assertNotSelf(me, targetId, "Không thể tự chặn chính mình.");
 
-        // Khi chan: tu dong huy ket ban, huy loi moi dang cho va go follow ca 2 chieu
         FriendshipId pairId = FriendshipId.of(me, targetId);
         friendshipRepository.deletePair(pairId.getUserLowId(), pairId.getUserHighId());
         friendRequestRepository.cancelPendingBetween(
@@ -256,6 +257,30 @@ public class SocialGraphService {
         return new RelationshipStatusResponse(
                 viewerId, targetId, false, friend, following, followedBy,
                 pendingIncomingId, pendingOutgoingId, false, false);
+    }
+
+    @Transactional(readOnly = true)
+    public SocialGraphSnapshotResponse getGraphSnapshot(UUID userId) {
+        List<UUID> friendIds = friendshipRepository.findAllByUserId(userId).stream()
+                .map(f -> f.getId().otherOf(userId))
+                .toList();
+
+        List<UUID> followingIds = followRepository.findByIdFollowerIdOrderByCreatedAtDesc(userId).stream()
+                .map(f -> f.getId().getFollowingId())
+                .toList();
+
+        Set<UUID> blockedIds = new LinkedHashSet<>();
+        userBlockRepository.findByIdBlockerIdOrderByCreatedAtDesc(userId)
+                .forEach(b -> blockedIds.add(b.getId().getBlockedId()));
+        userBlockRepository.findByIdBlockedId(userId)
+                .forEach(b -> blockedIds.add(b.getId().getBlockerId()));
+
+        return new SocialGraphSnapshotResponse(
+                userId,
+                friendIds,
+                followingIds,
+                List.copyOf(blockedIds)
+        );
     }
 
     @Transactional(readOnly = true)

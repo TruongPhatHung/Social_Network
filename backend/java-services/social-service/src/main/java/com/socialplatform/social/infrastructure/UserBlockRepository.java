@@ -14,6 +14,8 @@ public interface UserBlockRepository extends JpaRepository<UserBlock, UserBlockI
 
     List<UserBlock> findByIdBlockerIdOrderByCreatedAtDesc(UUID blockerId);
 
+    List<UserBlock> findByIdBlockedId(UUID blockedId);
+
     @Modifying
     @Query("""
             DELETE FROM UserBlock b

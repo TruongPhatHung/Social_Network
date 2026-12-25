@@ -7,11 +7,13 @@ import {
   Check,
   CheckCircle2,
   Clock,
+  FileText,
   Globe,
   Link as LinkIcon,
   Loader2,
   Lock,
   MapPin,
+  Pencil,
   Save,
   Search,
   UserCheck,
@@ -22,8 +24,11 @@ import {
 } from 'lucide-react';
 import { userService } from '../services/userService';
 import { socialService } from '../services/socialService';
+import { contentService } from '../services/contentService';
 import { ApiClientError } from '../services/apiClient';
 import { useAuthStore } from '../stores/authStore';
+import { PostComposer } from '../components/PostComposer';
+import { PostCard } from '../components/PostCard';
 import './ProfilePage.css';
 
 export function ProfilePage() {
@@ -45,6 +50,15 @@ export function ProfilePage() {
   const [actionMessage, setActionMessage] = useState(null);
   const [success, setSuccess] = useState(null);
 
+  const [ownTab, setOwnTab] = useState('posts');
+
+  // Timeline posts state
+  const [posts, setPosts] = useState([]);
+  const [postsPage, setPostsPage] = useState(0);
+  const [postsHasNext, setPostsHasNext] = useState(false);
+  const [postsLoading, setPostsLoading] = useState(false);
+  const [postsLoadingMore, setPostsLoadingMore] = useState(false);
+
   const [displayName, setDisplayName] = useState('');
   const [bio, setBio] = useState('');
   const [dateOfBirth, setDateOfBirth] = useState('');
@@ -55,6 +69,26 @@ export function ProfilePage() {
   const [lookupValue, setLookupValue] = useState('');
 
   const effectiveOwnProfile = isOwnProfile || (profile && profile.userId === accountId);
+
+  const loadUserPosts = useCallback(async (targetUserId, page = 0, append = false) => {
+    if (append) {
+      setPostsLoadingMore(true);
+    } else {
+      setPostsLoading(true);
+    }
+    try {
+      const res = await contentService.getUserPosts(targetUserId, page, 10);
+      const items = res.items || [];
+      setPosts((prev) => (append ? [...prev, ...items] : items));
+      setPostsPage(res.page || 0);
+      setPostsHasNext(Boolean(res.hasNext));
+    } catch {
+      if (!append) setPosts([]);
+    } finally {
+      setPostsLoading(false);
+      setPostsLoadingMore(false);
+    }
+  }, []);
 
   const loadProfileAndSocial = useCallback(async () => {
     setError(null);
@@ -82,7 +116,14 @@ export function ProfilePage() {
 
     setStats(statsData);
     setRelationship(relData);
-  }, [accountId, id, isOwnProfile, setStoreProfile]);
+
+    if (relData?.blockedByMe) {
+      setPosts([]);
+      setPostsHasNext(false);
+    } else {
+      await loadUserPosts(data.userId, 0, false);
+    }
+  }, [accountId, id, isOwnProfile, loadUserPosts, setStoreProfile]);
 
   useEffect(() => {
     let active = true;
@@ -90,6 +131,7 @@ export function ProfilePage() {
     setError(null);
     setSuccess(null);
     setActionMessage(null);
+    setOwnTab('posts');
 
     loadProfileAndSocial()
       .catch((err) => {
@@ -97,6 +139,7 @@ export function ProfilePage() {
         setProfile(null);
         setRelationship(null);
         setStats(null);
+        setPosts([]);
         setError(err instanceof ApiClientError ? err.message : 'Không thể tải hồ sơ người dùng.');
       })
       .finally(() => {
@@ -166,6 +209,15 @@ export function ProfilePage() {
     runSocialAction(() => socialService.block(profile.userId), 'Đã chặn người dùng này.');
   }
 
+  const authorSummary = profile
+    ? {
+        userId: profile.userId,
+        username: profile.username,
+        displayName: profile.displayName
+      }
+    : null;
+  const profileUserMap = authorSummary ? { [authorSummary.userId]: authorSummary } : {};
+
   return (
     <div>
       <div className="page-header">
@@ -173,7 +225,7 @@ export function ProfilePage() {
           <h1 className="page-title">{effectiveOwnProfile ? 'Hồ sơ của tôi' : 'Hồ sơ thành viên'}</h1>
           <p className="page-subtitle">
             {effectiveOwnProfile
-              ? 'Quản lý thông tin hiển thị cá nhân của bạn.'
+              ? 'Quản lý bài viết và thông tin hiển thị cá nhân của bạn.'
               : 'Dữ liệu được lọc trực tiếp tại backend theo quan hệ và chính sách quyền riêng tư.'}
           </p>
         </div>
@@ -446,6 +498,31 @@ export function ProfilePage() {
           </div>
 
           {effectiveOwnProfile && (
+            <div className="profile-subtabs" role="tablist">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={ownTab === 'posts'}
+                className={'profile-subtab' + (ownTab === 'posts' ? ' active' : '')}
+                onClick={() => setOwnTab('posts')}
+              >
+                <FileText size={16} />
+                <span>Bài viết</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={ownTab === 'edit'}
+                className={'profile-subtab' + (ownTab === 'edit' ? ' active' : '')}
+                onClick={() => setOwnTab('edit')}
+              >
+                <Pencil size={16} />
+                <span>Chỉnh sửa hồ sơ</span>
+              </button>
+            </div>
+          )}
+
+          {effectiveOwnProfile && ownTab === 'edit' && (
             <div className="card">
               <h3 className="profile-edit-title">Chỉnh sửa thông tin cá nhân</h3>
 
@@ -525,6 +602,60 @@ export function ProfilePage() {
                 </div>
               </form>
             </div>
+          )}
+
+          {(!effectiveOwnProfile || ownTab === 'posts') && !relationship?.blockedByMe && (
+            <section className="profile-posts-section">
+              {effectiveOwnProfile && (
+                <PostComposer
+                  placeholder="Chia sẻ điều gì đó lên dòng thời gian của bạn..."
+                  onCreated={(created) => setPosts((prev) => [created, ...prev])}
+                />
+              )}
+
+              {postsLoading ? (
+                <div className="card loading-card">
+                  <Loader2 size={18} className="spin" />
+                  <span>Đang tải bài viết...</span>
+                </div>
+              ) : posts.length === 0 ? (
+                <div className="card profile-posts-empty">
+                  {effectiveOwnProfile
+                    ? 'Bạn chưa đăng bài viết nào.'
+                    : 'Chưa có bài viết nào hiển thị với bạn.'}
+                </div>
+              ) : (
+                <div className="profile-posts-list">
+                  {posts.map((post) => (
+                    <PostCard
+                      key={post.id}
+                      post={post}
+                      author={authorSummary}
+                      userMap={profileUserMap}
+                      onUpdated={(updated) =>
+                        setPosts((prev) => prev.map((p) => (p.id === updated.id ? updated : p)))
+                      }
+                      onDeleted={(postId) =>
+                        setPosts((prev) => prev.filter((p) => p.id !== postId))
+                      }
+                    />
+                  ))}
+
+                  {postsHasNext && (
+                    <div className="profile-posts-more">
+                      <button
+                        type="button"
+                        className="btn btn-secondary"
+                        disabled={postsLoadingMore}
+                        onClick={() => loadUserPosts(profile.userId, postsPage + 1, true)}
+                      >
+                        {postsLoadingMore ? 'Đang tải thêm...' : 'Tải thêm bài viết'}
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+            </section>
           )}
         </>
       )}

@@ -1,0 +1,35 @@
+server:
+  port: ${SERVER_PORT:8084}
+
+spring:
+  application:
+    name: content-service
+  datasource:
+    url: jdbc:postgresql://${CONTENT_DB_HOST:127.0.0.1}:${CONTENT_DB_PORT:5433}/${CONTENT_DB_NAME:social_content_dev}?sslmode=disable
+    username: ${CONTENT_DB_USER:content_app}
+    password: ${CONTENT_DB_PASSWORD:change_me_content_password}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+  jackson:
+    serialization:
+      write-dates-as-timestamps: false
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+
+app:
+  jwt:
+    issuer: ${JWT_ISSUER:social-platform-identity}
+    secret: ${JWT_SECRET:change_me_super_secret_jwt_key_at_least_32_chars_long}
+  internal:
+    api-key: ${INTERNAL_API_KEY:change_me_internal_service_key}
+  social:
+    base-url: ${SOCIAL_SERVICE_URL:http://localhost:8083}

@@ -131,3 +131,54 @@
   background: #fef2f2;
   border-color: #fca5a5;
 }
+
+/* --- Phase 4: Profile subtabs & posts timeline --- */
+.profile-subtabs {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.profile-subtab {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 9px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--color-border, #e2e8f0);
+  background: var(--color-surface, #ffffff);
+  color: var(--color-text, #1e293b);
+  font-size: 0.9rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.profile-subtab.active {
+  background: var(--color-primary, #2563eb);
+  border-color: var(--color-primary, #2563eb);
+  color: #ffffff;
+}
+
+.profile-posts-section {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.profile-posts-list {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.profile-posts-empty {
+  text-align: center;
+  color: var(--color-text-muted, #64748b);
+  padding: 24px 16px;
+}
+
+.profile-posts-more {
+  display: flex;
+  justify-content: center;
+  padding: 6px 0 12px;
+}

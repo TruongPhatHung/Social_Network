@@ -1,0 +1,421 @@
+import { useState } from 'react';
+import { Link } from 'react-router-dom';
+import {
+  AlertCircle,
+  Check,
+  Globe,
+  Heart,
+  Loader2,
+  Lock,
+  MessageCircle,
+  Pencil,
+  Send,
+  Trash2,
+  UserCheck,
+  Users,
+  X
+} from 'lucide-react';
+import { contentService } from '../services/contentService';
+import { userService } from '../services/userService';
+import { ApiClientError } from '../services/apiClient';
+import './PostCard.css';
+
+const VISIBILITY_META = {
+  PUBLIC: { label: 'Công khai', Icon: Globe },
+  FRIENDS: { label: 'Bạn bè', Icon: Users },
+  FOLLOWERS: { label: 'Người theo dõi', Icon: UserCheck },
+  PRIVATE: { label: 'Chỉ mình tôi', Icon: Lock }
+};
+
+function formatDateTime(iso) {
+  if (!iso) return '';
+  try {
+    return new Date(iso).toLocaleString('vi-VN', {
+      hour: '2-digit',
+      minute: '2-digit',
+      day: '2-digit',
+      month: '2-digit',
+      year: 'numeric'
+    });
+  } catch {
+    return '';
+  }
+}
+
+export function PostCard({ post, author, userMap = {}, onUpdated, onDeleted }) {
+  const [liking, setLiking] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [editContent, setEditContent] = useState(post.content);
+  const [editVisibility, setEditVisibility] = useState(post.visibility);
+  const [savingEdit, setSavingEdit] = useState(false);
+  const [error, setError] = useState(null);
+
+  // Comments state
+  const [commentsOpen, setCommentsOpen] = useState(false);
+  const [commentsLoaded, setCommentsLoaded] = useState(false);
+  const [commentsLoading, setCommentsLoading] = useState(false);
+  const [comments, setComments] = useState([]);
+  const [commentsPage, setCommentsPage] = useState(0);
+  const [commentsHasNext, setCommentsHasNext] = useState(false);
+  const [commentAuthors, setCommentAuthors] = useState({});
+  const [newComment, setNewComment] = useState('');
+  const [sendingComment, setSendingComment] = useState(false);
+  const [deletingCommentId, setDeletingCommentId] = useState(null);
+
+  const displayName = author?.displayName || 'Người dùng #' + post.authorId.slice(0, 8);
+  const handle = author?.username ? '@' + author.username : post.authorId.slice(0, 8);
+  const profilePath = '/users/' + encodeURIComponent(author?.username || post.authorId);
+  const initial = (displayName[0] || '?').toUpperCase();
+
+  const visInfo = VISIBILITY_META[post.visibility] || VISIBILITY_META.PUBLIC;
+  const VisIcon = visInfo.Icon;
+  const isEdited = post.updatedAt && post.createdAt && post.updatedAt !== post.createdAt;
+
+  async function resolveCommentAuthors(items) {
+    const missingIds = Array.from(
+      new Set(
+        items
+          .map((c) => c.authorId)
+          .filter((uid) => uid && !userMap[uid] && !commentAuthors[uid])
+      )
+    );
+    if (missingIds.length === 0) return;
+
+    const summaries = await userService.getUserSummaries(missingIds).catch(() => []);
+    if (summaries && summaries.length > 0) {
+      setCommentAuthors((prev) => {
+        const next = { ...prev };
+        for (const s of summaries) {
+          next[s.userId] = s;
+        }
+        return next;
+      });
+    }
+  }
+
+  async function loadComments(page = 0, append = false) {
+    setCommentsLoading(true);
+    setError(null);
+    try {
+      const res = await contentService.listComments(post.id, page, 10);
+      const items = res.items || [];
+      setComments((prev) => (append ? [...prev, ...items] : items));
+      setCommentsPage(res.page || 0);
+      setCommentsHasNext(Boolean(res.hasNext));
+      setCommentsLoaded(true);
+      await resolveCommentAuthors(items);
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : 'Không thể tải bình luận.');
+    } finally {
+      setCommentsLoading(false);
+    }
+  }
+
+  function handleToggleComments() {
+    const nextOpen = !commentsOpen;
+    setCommentsOpen(nextOpen);
+    if (nextOpen && !commentsLoaded) {
+      loadComments(0, false);
+    }
+  }
+
+  async function handleToggleLike() {
+    setLiking(true);
+    setError(null);
+    try {
+      const updated = post.likedByMe
+        ? await contentService.unlikePost(post.id)
+        : await contentService.likePost(post.id);
+      if (onUpdated) onUpdated(updated);
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : 'Không thể cập nhật lượt thích.');
+    } finally {
+      setLiking(false);
+    }
+  }
+
+  async function handleSaveEdit(e) {
+    e.preventDefault();
+    const trimmed = editContent.trim();
+    if (!trimmed) {
+      setError('Nội dung bài viết không được để trống.');
+      return;
+    }
+    setSavingEdit(true);
+    setError(null);
+    try {
+      const updated = await contentService.updatePost(post.id, {
+        content: trimmed,
+        visibility: editVisibility
+      });
+      setEditing(false);
+      if (onUpdated) onUpdated(updated);
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : 'Không thể cập nhật bài viết.');
+    } finally {
+      setSavingEdit(false);
+    }
+  }
+
+  async function handleDeletePost() {
+    if (!window.confirm('Bạn có chắc muốn xóa bài viết này?')) return;
+    setDeleting(true);
+    setError(null);
+    try {
+      await contentService.deletePost(post.id);
+      if (onDeleted) onDeleted(post.id);
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : 'Không thể xóa bài viết.');
+      setDeleting(false);
+    }
+  }
+
+  async function handleAddComment(e) {
+    e.preventDefault();
+    const trimmed = newComment.trim();
+    if (!trimmed) return;
+
+    setSendingComment(true);
+    setError(null);
+    try {
+      const created = await contentService.addComment(post.id, trimmed);
+      setNewComment('');
+      setComments((prev) => [...prev, created]);
+      setCommentsLoaded(true);
+      await resolveCommentAuthors([created]);
+      if (onUpdated) {
+        onUpdated({ ...post, commentCount: (post.commentCount || 0) + 1 });
+      }
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : 'Không thể gửi bình luận.');
+    } finally {
+      setSendingComment(false);
+    }
+  }
+
+  async function handleDeleteComment(commentId) {
+    setDeletingCommentId(commentId);
+    setError(null);
+    try {
+      await contentService.deleteComment(post.id, commentId);
+      setComments((prev) => prev.filter((c) => c.id !== commentId));
+      if (onUpdated) {
+        onUpdated({ ...post, commentCount: Math.max((post.commentCount || 1) - 1, 0) });
+      }
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : 'Không thể xóa bình luận.');
+    } finally {
+      setDeletingCommentId(null);
+    }
+  }
+
+  function getCommentAuthor(uid) {
+    return userMap[uid] || commentAuthors[uid] || null;
+  }
+
+  return (
+    <article className="card post-card">
+      <div className="post-card-header">
+        <Link to={profilePath} className="post-author-link">
+          <div className="post-avatar">{initial}</div>
+          <div className="post-author-meta">
+            <div className="post-author-name">{displayName}</div>
+            <div className="post-author-sub">
+              <span>{handle}</span>
+              <span>·</span>
+              <span>{formatDateTime(post.createdAt)}</span>
+              {isEdited && <span>(đã chỉnh sửa)</span>}
+            </div>
+          </div>
+        </Link>
+
+        <div className="post-header-right">
+          <span className="post-visibility-pill" title={visInfo.label}>
+            <VisIcon size={13} />
+            <span>{visInfo.label}</span>
+          </span>
+
+          {post.editable && !editing && (
+            <div className="post-owner-actions">
+              <button
+                type="button"
+                className="post-icon-btn"
+                title="Chỉnh sửa bài viết"
+                onClick={() => {
+                  setEditContent(post.content);
+                  setEditVisibility(post.visibility);
+                  setEditing(true);
+                }}
+              >
+                <Pencil size={15} />
+              </button>
+              <button
+                type="button"
+                className="post-icon-btn post-icon-btn-danger"
+                title="Xóa bài viết"
+                disabled={deleting}
+                onClick={handleDeletePost}
+              >
+                {deleting ? <Loader2 size={15} className="spin" /> : <Trash2 size={15} />}
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {error && (
+        <div className="alert alert-error post-card-alert" role="alert">
+          <AlertCircle size={16} />
+          <span>{error}</span>
+        </div>
+      )}
+
+      {editing ? (
+        <form className="post-edit-form" onSubmit={handleSaveEdit}>
+          <textarea
+            className="textarea"
+            rows={3}
+            maxLength={5000}
+            value={editContent}
+            onChange={(e) => setEditContent(e.target.value)}
+            disabled={savingEdit}
+          />
+          <div className="post-edit-footer">
+            <select
+              className="input post-edit-select"
+              value={editVisibility}
+              onChange={(e) => setEditVisibility(e.target.value)}
+              disabled={savingEdit}
+            >
+              <option value="PUBLIC">Công khai</option>
+              <option value="FRIENDS">Bạn bè</option>
+              <option value="FOLLOWERS">Người theo dõi</option>
+              <option value="PRIVATE">Chỉ mình tôi</option>
+            </select>
+            <div className="post-edit-buttons">
+              <button
+                type="button"
+                className="btn btn-secondary"
+                disabled={savingEdit}
+                onClick={() => setEditing(false)}
+              >
+                <X size={15} />
+                <span>Hủy</span>
+              </button>
+              <button type="submit" className="btn btn-primary" disabled={savingEdit}>
+                {savingEdit ? <Loader2 size={15} className="spin" /> : <Check size={15} />}
+                <span>Lưu</span>
+              </button>
+            </div>
+          </div>
+        </form>
+      ) : (
+        <p className="post-content">{post.content}</p>
+      )}
+
+      <div className="post-actions-bar">
+        <button
+          type="button"
+          className={'post-action-btn' + (post.likedByMe ? ' liked' : '')}
+          disabled={liking}
+          onClick={handleToggleLike}
+        >
+          <Heart size={17} fill={post.likedByMe ? 'currentColor' : 'none'} />
+          <span>{post.likedByMe ? 'Đã thích' : 'Thích'}</span>
+          <span className="post-action-count">{post.likeCount}</span>
+        </button>
+
+        <button
+          type="button"
+          className={'post-action-btn' + (commentsOpen ? ' active' : '')}
+          onClick={handleToggleComments}
+        >
+          <MessageCircle size={17} />
+          <span>Bình luận</span>
+          <span className="post-action-count">{post.commentCount}</span>
+        </button>
+      </div>
+
+      {commentsOpen && (
+        <div className="post-comments-section">
+          <form className="post-comment-form" onSubmit={handleAddComment}>
+            <input
+              className="input post-comment-input"
+              placeholder="Viết bình luận..."
+              maxLength={2000}
+              value={newComment}
+              onChange={(e) => setNewComment(e.target.value)}
+              disabled={sendingComment}
+            />
+            <button
+              type="submit"
+              className="btn btn-primary"
+              disabled={sendingComment || !newComment.trim()}
+            >
+              {sendingComment ? <Loader2 size={15} className="spin" /> : <Send size={15} />}
+              <span>Gửi</span>
+            </button>
+          </form>
+
+          {commentsLoading && !commentsLoaded ? (
+            <div className="post-comments-loading">
+              <Loader2 size={16} className="spin" />
+              <span>Đang tải bình luận...</span>
+            </div>
+          ) : comments.length === 0 ? (
+            <p className="post-comments-empty">Chưa có bình luận nào. Hãy là người đầu tiên!</p>
+          ) : (
+            <ul className="post-comments-list">
+              {comments.map((c) => {
+                const ca = getCommentAuthor(c.authorId);
+                const cName = ca?.displayName || 'Người dùng #' + c.authorId.slice(0, 8);
+                const cPath = '/users/' + encodeURIComponent(ca?.username || c.authorId);
+                return (
+                  <li key={c.id} className="post-comment-item">
+                    <div className="post-comment-avatar">{(cName[0] || '?').toUpperCase()}</div>
+                    <div className="post-comment-body">
+                      <div className="post-comment-head">
+                        <Link to={cPath} className="post-comment-author">
+                          {cName}
+                        </Link>
+                        <span className="post-comment-time">{formatDateTime(c.createdAt)}</span>
+                      </div>
+                      <div className="post-comment-text">{c.content}</div>
+                    </div>
+                    {c.deletable && (
+                      <button
+                        type="button"
+                        className="post-icon-btn post-icon-btn-danger"
+                        title="Xóa bình luận"
+                        disabled={deletingCommentId === c.id}
+                        onClick={() => handleDeleteComment(c.id)}
+                      >
+                        {deletingCommentId === c.id ? (
+                          <Loader2 size={14} className="spin" />
+                        ) : (
+                          <Trash2 size={14} />
+                        )}
+                      </button>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+
+          {commentsHasNext && (
+            <button
+              type="button"
+              className="btn btn-secondary post-load-more-comments"
+              disabled={commentsLoading}
+              onClick={() => loadComments(commentsPage + 1, true)}
+            >
+              {commentsLoading ? 'Đang tải...' : 'Xem thêm bình luận'}
+            </button>
+          )}
+        </div>
+      )}
+    </article>
+  );
+}

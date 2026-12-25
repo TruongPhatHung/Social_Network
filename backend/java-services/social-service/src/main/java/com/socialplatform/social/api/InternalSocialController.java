@@ -1,11 +1,13 @@
 package com.socialplatform.social.api;
 
 import com.socialplatform.social.api.dto.RelationshipStatusResponse;
+import com.socialplatform.social.api.dto.SocialGraphSnapshotResponse;
 import com.socialplatform.social.application.ApiException;
 import com.socialplatform.social.application.SocialGraphService;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -32,10 +34,22 @@ public class InternalSocialController {
             @RequestHeader(name = "X-Internal-Key", required = false) String apiKey,
             @RequestParam UUID viewerId,
             @RequestParam UUID targetId) {
+        verifyInternalKey(apiKey);
+        return socialGraphService.getRelationship(viewerId, targetId);
+    }
+
+    @GetMapping("/graph/{userId}")
+    public SocialGraphSnapshotResponse getGraphSnapshotInternal(
+            @RequestHeader(name = "X-Internal-Key", required = false) String apiKey,
+            @PathVariable UUID userId) {
+        verifyInternalKey(apiKey);
+        return socialGraphService.getGraphSnapshot(userId);
+    }
+
+    private void verifyInternalKey(String apiKey) {
         if (apiKey == null || !apiKey.equals(internalApiKey)) {
             throw new ApiException(HttpStatus.FORBIDDEN, "INVALID_INTERNAL_KEY",
                     "Không có quyền truy cập internal endpoint.");
         }
-        return socialGraphService.getRelationship(viewerId, targetId);
     }
 }

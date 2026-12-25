@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { Users,  Compass, LogOut, Settings, ShieldCheck, User } from 'lucide-react';
+import { Newspaper,  Users,  Compass, LogOut, Settings, ShieldCheck, User } from 'lucide-react';
 import { useAuthStore } from '../stores/authStore';
 import { authService } from '../services/authService';
 import { userService } from '../services/userService';
@@ -51,6 +51,10 @@ export function AppLayout() {
         </div>
 
         <nav className="nav-list" aria-label="Điều hướng chính">
+          <NavLink to="/feed" className={({ isActive }) => 'nav-item' + (isActive ? ' active' : '')}>
+            <Newspaper size={18} />
+            <span>Bảng tin</span>
+          </NavLink>
           <NavLink
             to="/profile"
             className={({ isActive }) => 'nav-item' + (isActive ? ' active' : '')}
