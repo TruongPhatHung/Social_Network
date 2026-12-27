@@ -101,3 +101,31 @@
     padding: 20px;
   }
 }
+
+
+/* === MEDIA_AVATAR_SIDEBAR === */
+.user-chip-link {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  text-decoration: none;
+  color: inherit;
+  transition: background 0.15s ease;
+}
+
+.user-chip-link:hover {
+  background: var(--color-primary-soft, rgba(37, 99, 235, 0.08));
+  text-decoration: none;
+}
+
+.user-chip-info {
+  min-width: 0;
+  flex: 1;
+}
+
+.user-chip-info .user-chip-name,
+.user-chip-info .user-chip-handle {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

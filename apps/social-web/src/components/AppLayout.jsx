@@ -1,9 +1,10 @@
 import { useEffect } from 'react';
-import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { Newspaper,  Users,  Compass, LogOut, Settings, ShieldCheck, User } from 'lucide-react';
+import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { Newspaper, Users, Compass, LogOut, Settings, ShieldCheck, User } from 'lucide-react';
 import { useAuthStore } from '../stores/authStore';
 import { authService } from '../services/authService';
 import { userService } from '../services/userService';
+import { UserAvatar } from './UserAvatar';
 import './AppLayout.css';
 
 export function AppLayout() {
@@ -13,7 +14,8 @@ export function AppLayout() {
 
   useEffect(() => {
     let active = true;
-    userService.getMyProfile()
+    userService
+      .getMyProfile()
       .then((data) => {
         if (!active) return;
         setProfile(data);
@@ -40,6 +42,8 @@ export function AppLayout() {
     }
   }
 
+  const displayName = profile?.displayName || username;
+
   return (
     <div className="app-shell">
       <aside className="sidebar">
@@ -51,7 +55,10 @@ export function AppLayout() {
         </div>
 
         <nav className="nav-list" aria-label="Điều hướng chính">
-          <NavLink to="/feed" className={({ isActive }) => 'nav-item' + (isActive ? ' active' : '')}>
+          <NavLink
+            to="/feed"
+            className={({ isActive }) => 'nav-item' + (isActive ? ' active' : '')}
+          >
             <Newspaper size={18} />
             <span>Bảng tin</span>
           </NavLink>
@@ -63,7 +70,10 @@ export function AppLayout() {
             <span>Hồ sơ cá nhân</span>
           </NavLink>
 
-          <NavLink to="/friends" className={({ isActive }) => 'nav-item' + (isActive ? ' active' : '')}>
+          <NavLink
+            to="/friends"
+            className={({ isActive }) => 'nav-item' + (isActive ? ' active' : '')}
+          >
             <Users size={18} />
             <span>Bạn bè</span>
           </NavLink>
@@ -85,15 +95,22 @@ export function AppLayout() {
         </nav>
 
         <div className="sidebar-footer">
-          <div className="user-chip">
-            <div className="user-chip-name">{profile?.displayName || username}</div>
-            <div className="user-chip-handle">@{username}</div>
-            {accountId && (
-              <div className="user-chip-id" title={accountId}>
-                ID: {accountId}
-              </div>
-            )}
-          </div>
+          <Link to="/profile" className="user-chip user-chip-link">
+            <UserAvatar
+              name={displayName}
+              avatarMediaId={profile?.avatarMediaId}
+              size="md"
+            />
+            <div className="user-chip-info">
+              <div className="user-chip-name">{displayName}</div>
+              <div className="user-chip-handle">@{username}</div>
+              {accountId && (
+                <div className="user-chip-id" title={accountId}>
+                  ID: {accountId}
+                </div>
+              )}
+            </div>
+          </Link>
           <button type="button" className="btn btn-danger-ghost" onClick={handleLogout}>
             <LogOut size={18} />
             <span>Đăng xuất</span>

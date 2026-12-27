@@ -17,6 +17,7 @@ import {
 import { socialService } from '../services/socialService';
 import { userService } from '../services/userService';
 import { ApiClientError } from '../services/apiClient';
+import { UserAvatar } from '../components/UserAvatar';
 import './FriendsPage.css';
 
 function formatDate(iso) {
@@ -65,14 +66,16 @@ export function FriendsPage() {
     setBlocks(blkList || []);
 
     const allIds = Array.from(
-      new Set([
-        ...(fList || []).map((x) => x.userId),
-        ...(inList || []).map((x) => x.requesterId),
-        ...(outList || []).map((x) => x.addresseeId),
-        ...(flwrList || []).map((x) => x.userId),
-        ...(flwgList || []).map((x) => x.userId),
-        ...(blkList || []).map((x) => x.userId)
-      ].filter(Boolean))
+      new Set(
+        [
+          ...(fList || []).map((x) => x.userId),
+          ...(inList || []).map((x) => x.requesterId),
+          ...(outList || []).map((x) => x.addresseeId),
+          ...(flwrList || []).map((x) => x.userId),
+          ...(flwgList || []).map((x) => x.userId),
+          ...(blkList || []).map((x) => x.userId)
+        ].filter(Boolean)
+      )
     );
 
     if (allIds.length > 0) {
@@ -132,11 +135,10 @@ export function FriendsPage() {
     const displayName = u?.displayName || 'Người dùng #' + userId.slice(0, 8);
     const handle = u?.username ? '@' + u.username : userId;
     const profilePath = '/users/' + encodeURIComponent(u?.username || userId);
-    const initial = (displayName[0] || '?').toUpperCase();
 
     return (
       <Link to={profilePath} className="friends-user-link">
-        <div className="friends-avatar">{initial}</div>
+        <UserAvatar name={displayName} avatarMediaId={u?.avatarMediaId} size="md" />
         <div className="friends-user-meta">
           <div className="friends-user-name">{displayName}</div>
           <div className="friends-user-handle">

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   AlertCircle,
@@ -7,6 +7,7 @@ import {
   ChevronRight,
   Globe,
   Heart,
+  ImagePlus,
   Loader2,
   Lock,
   MessageCircle,
@@ -31,6 +32,9 @@ const VISIBILITY_META = {
   PRIVATE: { label: 'Chỉ mình tôi', Icon: Lock }
 };
 
+const MAX_EDIT_MEDIA = 6;
+const MAX_FILE_SIZE_MB = 20;
+
 function formatDateTime(iso) {
   if (!iso) return '';
   try {
@@ -52,8 +56,13 @@ export function PostCard({ post, author, userMap = {}, onUpdated, onDeleted }) {
   const [editing, setEditing] = useState(false);
   const [editContent, setEditContent] = useState(post.content);
   const [editVisibility, setEditVisibility] = useState(post.visibility);
+  const [editMediaUrls, setEditMediaUrls] = useState([]);
+  const [newEditMedia, setNewEditMedia] = useState([]);
   const [savingEdit, setSavingEdit] = useState(false);
   const [error, setError] = useState(null);
+
+  const editFileInputRef = useRef(null);
+  const newEditMediaRef = useRef([]);
 
   // Lightbox state
   const [lightboxIndex, setLightboxIndex] = useState(null);
@@ -84,6 +93,18 @@ export function PostCard({ post, author, userMap = {}, onUpdated, onDeleted }) {
   const extraMediaCount = Math.max(mediaUrls.length - 4, 0);
 
   useEffect(() => {
+    newEditMediaRef.current = newEditMedia;
+  }, [newEditMedia]);
+
+  useEffect(() => {
+    return () => {
+      for (const item of newEditMediaRef.current) {
+        URL.revokeObjectURL(item.previewUrl);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
     if (lightboxIndex === null) return;
     function onKeyDown(e) {
       if (e.key === 'Escape') {
@@ -97,6 +118,77 @@ export function PostCard({ post, author, userMap = {}, onUpdated, onDeleted }) {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [lightboxIndex, imageUrls.length]);
+
+  function clearNewEditMedia() {
+    for (const item of newEditMediaRef.current) {
+      URL.revokeObjectURL(item.previewUrl);
+    }
+    setNewEditMedia([]);
+  }
+
+  function handleStartEdit() {
+    setEditContent(post.content);
+    setEditVisibility(post.visibility);
+    setEditMediaUrls(Array.isArray(post.mediaUrls) ? post.mediaUrls.filter(Boolean) : []);
+    clearNewEditMedia();
+    setError(null);
+    setEditing(true);
+  }
+
+  function handleCancelEdit() {
+    clearNewEditMedia();
+    setEditing(false);
+    setError(null);
+  }
+
+  function handleSelectEditMedia(e) {
+    const selected = Array.from(e.target.files || []);
+    e.target.value = '';
+    if (selected.length === 0) return;
+
+    setError(null);
+    const totalCount = editMediaUrls.length + newEditMedia.length + selected.length;
+    if (totalCount > MAX_EDIT_MEDIA) {
+      setError('Chỉ được đính kèm tối đa ' + MAX_EDIT_MEDIA + ' ảnh/video cho mỗi bài viết.');
+      return;
+    }
+
+    const added = [];
+    for (const file of selected) {
+      const isImage = file.type.startsWith('image/');
+      const isVideo = file.type === 'video/mp4' || file.type === 'video/webm';
+      if (!isImage && !isVideo) {
+        setError('Chỉ hỗ trợ ảnh (JPG, PNG, WEBP, GIF) hoặc video (MP4, WEBM).');
+        return;
+      }
+      if (file.size > MAX_FILE_SIZE_MB * 1024 * 1024) {
+        setError('File "' + file.name + '" vượt quá giới hạn ' + MAX_FILE_SIZE_MB + 'MB.');
+        return;
+      }
+      added.push({
+        id: file.name + '-' + file.size + '-' + Date.now() + '-' + Math.random(),
+        file,
+        isVideo,
+        previewUrl: URL.createObjectURL(file)
+      });
+    }
+
+    setNewEditMedia((prev) => [...prev, ...added]);
+  }
+
+  function handleRemoveExistingEditMedia(index) {
+    setEditMediaUrls((prev) => prev.filter((_, i) => i !== index));
+  }
+
+  function handleRemoveNewEditMedia(itemId) {
+    setNewEditMedia((prev) => {
+      const target = prev.find((item) => item.id === itemId);
+      if (target) {
+        URL.revokeObjectURL(target.previewUrl);
+      }
+      return prev.filter((item) => item.id !== itemId);
+    });
+  }
 
   async function resolveCommentAuthors(items) {
     const missingIds = Array.from(
@@ -171,10 +263,19 @@ export function PostCard({ post, author, userMap = {}, onUpdated, onDeleted }) {
     setSavingEdit(true);
     setError(null);
     try {
+      let uploadedUrls = [];
+      if (newEditMedia.length > 0) {
+        const uploaded = await mediaService.uploadFiles(newEditMedia.map((m) => m.file));
+        uploadedUrls = uploaded.map((item) => item.url).filter(Boolean);
+      }
+
+      const finalMediaUrls = [...editMediaUrls, ...uploadedUrls];
       const updated = await contentService.updatePost(post.id, {
         content: trimmed,
-        visibility: editVisibility
+        visibility: editVisibility,
+        mediaUrls: finalMediaUrls
       });
+      clearNewEditMedia();
       setEditing(false);
       if (onUpdated) onUpdated(updated);
     } catch (err) {
@@ -247,6 +348,8 @@ export function PostCard({ post, author, userMap = {}, onUpdated, onDeleted }) {
     }
   }
 
+  const editMediaCount = editMediaUrls.length + newEditMedia.length;
+
   return (
     <article className="card post-card">
       <div className="post-card-header">
@@ -279,11 +382,7 @@ export function PostCard({ post, author, userMap = {}, onUpdated, onDeleted }) {
                 type="button"
                 className="post-icon-btn"
                 title="Chỉnh sửa bài viết"
-                onClick={() => {
-                  setEditContent(post.content);
-                  setEditVisibility(post.visibility);
-                  setEditing(true);
-                }}
+                onClick={handleStartEdit}
               >
                 <Pencil size={15} />
               </button>
@@ -318,75 +417,152 @@ export function PostCard({ post, author, userMap = {}, onUpdated, onDeleted }) {
             onChange={(e) => setEditContent(e.target.value)}
             disabled={savingEdit}
           />
+
+          {editMediaCount > 0 && (
+            <div className="post-edit-media-grid">
+              {editMediaUrls.map((url, idx) => {
+                const isVideo = mediaService.isVideoUrl(url);
+                return (
+                  <div key={'old-' + url + '-' + idx} className="post-edit-media-item">
+                    {isVideo ? (
+                      <video src={url} className="post-edit-media-thumb" muted playsInline />
+                    ) : (
+                      <img src={url} alt={'Tệp ' + (idx + 1)} className="post-edit-media-thumb" />
+                    )}
+                    {isVideo && <span className="post-edit-media-badge">VIDEO</span>}
+                    <button
+                      type="button"
+                      className="post-edit-media-remove"
+                      title="Gỡ tệp này"
+                      disabled={savingEdit}
+                      onClick={() => handleRemoveExistingEditMedia(idx)}
+                    >
+                      <X size={13} />
+                    </button>
+                  </div>
+                );
+              })}
+
+              {newEditMedia.map((item) => (
+                <div key={item.id} className="post-edit-media-item">
+                  {item.isVideo ? (
+                    <video src={item.previewUrl} className="post-edit-media-thumb" muted playsInline />
+                  ) : (
+                    <img
+                      src={item.previewUrl}
+                      alt={item.file.name}
+                      className="post-edit-media-thumb"
+                    />
+                  )}
+                  <span className="post-edit-media-badge">
+                    {item.isVideo ? 'VIDEO MỚI' : 'MỚI'}
+                  </span>
+                  <button
+                    type="button"
+                    className="post-edit-media-remove"
+                    title="Gỡ tệp mới này"
+                    disabled={savingEdit}
+                    onClick={() => handleRemoveNewEditMedia(item.id)}
+                  >
+                    <X size={13} />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+
           <div className="post-edit-footer">
-            <select
-              className="input post-edit-select"
-              value={editVisibility}
-              onChange={(e) => setEditVisibility(e.target.value)}
-              disabled={savingEdit}
-            >
-              <option value="PUBLIC">Công khai</option>
-              <option value="FRIENDS">Bạn bè</option>
-              <option value="FOLLOWERS">Người theo dõi</option>
-              <option value="PRIVATE">Chỉ mình tôi</option>
-            </select>
+            <div className="post-edit-left-controls">
+              <input
+                ref={editFileInputRef}
+                type="file"
+                accept="image/*,video/mp4,video/webm"
+                multiple
+                hidden
+                onChange={handleSelectEditMedia}
+              />
+              <button
+                type="button"
+                className="btn btn-secondary"
+                disabled={savingEdit || editMediaCount >= MAX_EDIT_MEDIA}
+                onClick={() => editFileInputRef.current?.click()}
+              >
+                <ImagePlus size={15} />
+                <span>Ảnh / Video ({editMediaCount}/{MAX_EDIT_MEDIA})</span>
+              </button>
+
+              <select
+                className="input post-edit-select"
+                value={editVisibility}
+                onChange={(e) => setEditVisibility(e.target.value)}
+                disabled={savingEdit}
+              >
+                <option value="PUBLIC">Công khai</option>
+                <option value="FRIENDS">Bạn bè</option>
+                <option value="FOLLOWERS">Người theo dõi</option>
+                <option value="PRIVATE">Chỉ mình tôi</option>
+              </select>
+            </div>
+
             <div className="post-edit-buttons">
               <button
                 type="button"
                 className="btn btn-secondary"
                 disabled={savingEdit}
-                onClick={() => setEditing(false)}
+                onClick={handleCancelEdit}
               >
                 <X size={15} />
                 <span>Hủy</span>
               </button>
               <button type="submit" className="btn btn-primary" disabled={savingEdit}>
                 {savingEdit ? <Loader2 size={15} className="spin" /> : <Check size={15} />}
-                <span>Lưu</span>
+                <span>{savingEdit ? 'Đang lưu...' : 'Lưu'}</span>
               </button>
             </div>
           </div>
         </form>
       ) : (
-        <p className="post-content">{post.content}</p>
-      )}
+        <>
+          <p className="post-content">{post.content}</p>
 
-      {visibleMedia.length > 0 && (
-        <div className={'post-media-grid media-count-' + visibleMedia.length}>
-          {visibleMedia.map((url, idx) => {
-            const isVideo = mediaService.isVideoUrl(url);
-            const showExtraOverlay = idx === 3 && extraMediaCount > 0;
-            return (
-              <div key={url + '-' + idx} className="post-media-cell">
-                {isVideo ? (
-                  <video
-                    className="post-media-video"
-                    src={url}
-                    controls
-                    preload="metadata"
-                  />
-                ) : (
-                  <button
-                    type="button"
-                    className="post-media-img-btn"
-                    onClick={() => openImageLightbox(url)}
-                    aria-label={'Xem ảnh ' + (idx + 1)}
-                  >
-                    <img
-                      className="post-media-img"
-                      src={url}
-                      alt={'Ảnh bài viết ' + (idx + 1)}
-                      loading="lazy"
-                    />
-                    {showExtraOverlay && (
-                      <span className="post-media-more-overlay">+{extraMediaCount}</span>
+          {visibleMedia.length > 0 && (
+            <div className={'post-media-grid media-count-' + visibleMedia.length}>
+              {visibleMedia.map((url, idx) => {
+                const isVideo = mediaService.isVideoUrl(url);
+                const showExtraOverlay = idx === 3 && extraMediaCount > 0;
+                return (
+                  <div key={url + '-' + idx} className="post-media-cell">
+                    {isVideo ? (
+                      <video
+                        className="post-media-video"
+                        src={url}
+                        controls
+                        preload="metadata"
+                      />
+                    ) : (
+                      <button
+                        type="button"
+                        className="post-media-img-btn"
+                        onClick={() => openImageLightbox(url)}
+                        aria-label={'Xem ảnh ' + (idx + 1)}
+                      >
+                        <img
+                          className="post-media-img"
+                          src={url}
+                          alt={'Ảnh bài viết ' + (idx + 1)}
+                          loading="lazy"
+                        />
+                        {showExtraOverlay && (
+                          <span className="post-media-more-overlay">+{extraMediaCount}</span>
+                        )}
+                      </button>
                     )}
-                  </button>
-                )}
-              </div>
-            );
-          })}
-        </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </>
       )}
 
       <div className="post-actions-bar">

@@ -13,7 +13,17 @@ export const mediaService = {
   uploadFiles(files) {
     const list = Array.from(files || []);
     if (list.length === 0) return Promise.resolve([]);
-    return Promise.all(list.map((file) => this.uploadFile(file)));
+    if (list.length === 1) {
+      return this.uploadFile(list[0]).then((res) => [res]);
+    }
+    const formData = new FormData();
+    for (const file of list) {
+      formData.append('files', file);
+    }
+    return apiRequest('/api/v1/media/upload/batch', {
+      method: 'POST',
+      body: formData
+    });
   },
 
   getMediaUrlById(mediaId) {
