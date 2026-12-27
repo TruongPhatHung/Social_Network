@@ -1,13 +1,20 @@
 package com.socialplatform.content.domain;
 
+import jakarta.persistence.CollectionTable;
 import jakarta.persistence.Column;
+import jakarta.persistence.ElementCollection;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
+import jakarta.persistence.FetchType;
 import jakarta.persistence.Id;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.OrderColumn;
 import jakarta.persistence.Table;
 
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 
 @Entity
@@ -28,6 +35,12 @@ public class Post {
     @Column(name = "visibility", nullable = false, length = 20)
     private PostVisibility visibility;
 
+    @ElementCollection(fetch = FetchType.EAGER)
+    @CollectionTable(name = "post_media", joinColumns = @JoinColumn(name = "post_id"))
+    @OrderColumn(name = "position")
+    @Column(name = "media_url", nullable = false, length = 1000)
+    private List<String> mediaUrls = new ArrayList<>();
+
     @Column(name = "like_count", nullable = false)
     private int likeCount;
 
@@ -47,11 +60,16 @@ public class Post {
     }
 
     public Post(UUID authorId, String content, PostVisibility visibility) {
+        this(authorId, content, visibility, List.of());
+    }
+
+    public Post(UUID authorId, String content, PostVisibility visibility, List<String> mediaUrls) {
         Instant now = Instant.now();
         this.id = UUID.randomUUID();
         this.authorId = authorId;
-        this.content = content;
+        this.content = content != null ? content : "";
         this.visibility = visibility != null ? visibility : PostVisibility.PUBLIC;
+        this.mediaUrls = sanitizeMediaUrls(mediaUrls);
         this.likeCount = 0;
         this.commentCount = 0;
         this.createdAt = now;
@@ -72,6 +90,10 @@ public class Post {
 
     public PostVisibility getVisibility() {
         return visibility;
+    }
+
+    public List<String> getMediaUrls() {
+        return mediaUrls;
     }
 
     public int getLikeCount() {
@@ -99,11 +121,19 @@ public class Post {
     }
 
     public void update(String newContent, PostVisibility newVisibility) {
+        update(newContent, newVisibility, null);
+    }
+
+    public void update(String newContent, PostVisibility newVisibility, List<String> newMediaUrls) {
         if (newContent != null) {
             this.content = newContent;
         }
         if (newVisibility != null) {
             this.visibility = newVisibility;
+        }
+        if (newMediaUrls != null) {
+            this.mediaUrls.clear();
+            this.mediaUrls.addAll(sanitizeMediaUrls(newMediaUrls));
         }
         this.updatedAt = Instant.now();
     }
@@ -132,5 +162,18 @@ public class Post {
         if (this.commentCount > 0) {
             this.commentCount -= 1;
         }
+    }
+
+    private static List<String> sanitizeMediaUrls(List<String> urls) {
+        List<String> cleaned = new ArrayList<>();
+        if (urls == null) {
+            return cleaned;
+        }
+        for (String url : urls) {
+            if (url != null && !url.isBlank()) {
+                cleaned.add(url.trim());
+            }
+        }
+        return cleaned;
     }
 }

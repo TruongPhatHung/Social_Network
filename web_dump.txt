@@ -1,0 +1,1710 @@
+=== TREE ===
+apps\social-web\.env.example
+apps\social-web\.env.local
+apps\social-web\index.html
+apps\social-web\package-lock.json
+apps\social-web\package.json
+apps\social-web\README.md
+apps\social-web\src\App.jsx
+apps\social-web\src\components\AppLayout.css
+apps\social-web\src\components\AppLayout.jsx
+apps\social-web\src\components\AuthGuard.jsx
+apps\social-web\src\components\PostCard.css
+apps\social-web\src\components\PostCard.jsx
+apps\social-web\src\components\PostComposer.css
+apps\social-web\src\components\PostComposer.jsx
+apps\social-web\src\main.jsx
+apps\social-web\src\pages\FeedPage.css
+apps\social-web\src\pages\FeedPage.jsx
+apps\social-web\src\pages\FriendsPage.css
+apps\social-web\src\pages\FriendsPage.jsx
+apps\social-web\src\pages\LandingPage.css
+apps\social-web\src\pages\LandingPage.jsx
+apps\social-web\src\pages\LoginPage.css
+apps\social-web\src\pages\LoginPage.jsx
+apps\social-web\src\pages\OnboardingPage.css
+apps\social-web\src\pages\OnboardingPage.jsx
+apps\social-web\src\pages\ProfilePage.css
+apps\social-web\src\pages\ProfilePage.jsx
+apps\social-web\src\pages\RegisterPage.css
+apps\social-web\src\pages\RegisterPage.jsx
+apps\social-web\src\pages\SettingsPage.css
+apps\social-web\src\pages\SettingsPage.jsx
+apps\social-web\src\services\apiClient.js
+apps\social-web\src\services\authService.js
+apps\social-web\src\services\contentService.js
+apps\social-web\src\services\socialService.js
+apps\social-web\src\services\userService.js
+apps\social-web\src\stores\authStore.js
+apps\social-web\src\styles\global.css
+apps\social-web\src\styles\tokens.css
+apps\social-web\vite.config.js
+
+===== apps\social-web\package.json =====
+{
+  "name": "social-web",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --port 5173 --strictPort",
+    "build": "vite build",
+    "preview": "vite preview --port 5173"
+  },
+  "dependencies": {
+    "lucide-react": "^0.468.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "react-router-dom": "^6.28.0",
+    "zustand": "^5.0.2"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^4.3.4",
+    "vite": "^6.0.3"
+  }
+}
+
+
+===== apps\social-web\src\App.jsx =====
+import { createBrowserRouter, Navigate, RouterProvider } from 'react-router-dom';
+import { AuthGuard } from './components/AuthGuard';
+import { AppLayout } from './components/AppLayout';
+import { LandingPage } from './pages/LandingPage';
+import { LoginPage } from './pages/LoginPage';
+import { RegisterPage } from './pages/RegisterPage';
+import { OnboardingPage } from './pages/OnboardingPage';
+import { FeedPage } from './pages/FeedPage';
+import { ProfilePage } from './pages/ProfilePage';
+import { FriendsPage } from './pages/FriendsPage';
+import { SettingsPage } from './pages/SettingsPage';
+
+const router = createBrowserRouter([
+  { path: '/', element: <LandingPage /> },
+  { path: '/login', element: <LoginPage /> },
+  { path: '/register', element: <RegisterPage /> },
+  {
+    element: <AuthGuard />,
+    children: [
+      {
+        element: <AppLayout />,
+        children: [
+          { path: '/onboarding', element: <OnboardingPage /> },
+          { path: '/feed', element: <FeedPage /> },
+          { path: '/profile', element: <ProfilePage /> },
+          { path: '/friends', element: <FriendsPage /> },
+          { path: '/users/:id', element: <ProfilePage /> },
+          { path: '/settings', element: <SettingsPage /> }
+        ]
+      }
+    ]
+  },
+  { path: '*', element: <Navigate to="/" replace /> }
+]);
+
+export function App() {
+  return <RouterProvider router={router} />;
+}
+
+
+===== apps\social-web\src\components\PostCard.jsx =====
+import { useState } from 'react';
+import { Link } from 'react-router-dom';
+import {
+  AlertCircle,
+  Check,
+  Globe,
+  Heart,
+  Loader2,
+  Lock,
+  MessageCircle,
+  Pencil,
+  Send,
+  Trash2,
+  UserCheck,
+  Users,
+  X
+} from 'lucide-react';
+import { contentService } from '../services/contentService';
+import { userService } from '../services/userService';
+import { ApiClientError } from '../services/apiClient';
+import './PostCard.css';
+
+const VISIBILITY_META = {
+  PUBLIC: { label: 'Công khai', Icon: Globe },
+  FRIENDS: { label: 'Bạn bè', Icon: Users },
+  FOLLOWERS: { label: 'Người theo dõi', Icon: UserCheck },
+  PRIVATE: { label: 'Chỉ mình tôi', Icon: Lock }
+};
+
+function formatDateTime(iso) {
+  if (!iso) return '';
+  try {
+    return new Date(iso).toLocaleString('vi-VN', {
+      hour: '2-digit',
+      minute: '2-digit',
+      day: '2-digit',
+      month: '2-digit',
+      year: 'numeric'
+    });
+  } catch {
+    return '';
+  }
+}
+
+export function PostCard({ post, author, userMap = {}, onUpdated, onDeleted }) {
+  const [liking, setLiking] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [editContent, setEditContent] = useState(post.content);
+  const [editVisibility, setEditVisibility] = useState(post.visibility);
+  const [savingEdit, setSavingEdit] = useState(false);
+  const [error, setError] = useState(null);
+
+  // Comments state
+  const [commentsOpen, setCommentsOpen] = useState(false);
+  const [commentsLoaded, setCommentsLoaded] = useState(false);
+  const [commentsLoading, setCommentsLoading] = useState(false);
+  const [comments, setComments] = useState([]);
+  const [commentsPage, setCommentsPage] = useState(0);
+  const [commentsHasNext, setCommentsHasNext] = useState(false);
+  const [commentAuthors, setCommentAuthors] = useState({});
+  const [newComment, setNewComment] = useState('');
+  const [sendingComment, setSendingComment] = useState(false);
+  const [deletingCommentId, setDeletingCommentId] = useState(null);
+
+  const displayName = author?.displayName || 'Người dùng #' + post.authorId.slice(0, 8);
+  const handle = author?.username ? '@' + author.username : post.authorId.slice(0, 8);
+  const profilePath = '/users/' + encodeURIComponent(author?.username || post.authorId);
+  const initial = (displayName[0] || '?').toUpperCase();
+
+  const visInfo = VISIBILITY_META[post.visibility] || VISIBILITY_META.PUBLIC;
+  const VisIcon = visInfo.Icon;
+  const isEdited = post.updatedAt && post.createdAt && post.updatedAt !== post.createdAt;
+
+  async function resolveCommentAuthors(items) {
+    const missingIds = Array.from(
+      new Set(
+        items
+          .map((c) => c.authorId)
+          .filter((uid) => uid && !userMap[uid] && !commentAuthors[uid])
+      )
+    );
+    if (missingIds.length === 0) return;
+
+    const summaries = await userService.getUserSummaries(missingIds).catch(() => []);
+    if (summaries && summaries.length > 0) {
+      setCommentAuthors((prev) => {
+        const next = { ...prev };
+        for (const s of summaries) {
+          next[s.userId] = s;
+        }
+        return next;
+      });
+    }
+  }
+
+  async function loadComments(page = 0, append = false) {
+    setCommentsLoading(true);
+    setError(null);
+    try {
+      const res = await contentService.listComments(post.id, page, 10);
+      const items = res.items || [];
+      setComments((prev) => (append ? [...prev, ...items] : items));
+      setCommentsPage(res.page || 0);
+      setCommentsHasNext(Boolean(res.hasNext));
+      setCommentsLoaded(true);
+      await resolveCommentAuthors(items);
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : 'Không thể tải bình luận.');
+    } finally {
+      setCommentsLoading(false);
+    }
+  }
+
+  function handleToggleComments() {
+    const nextOpen = !commentsOpen;
+    setCommentsOpen(nextOpen);
+    if (nextOpen && !commentsLoaded) {
+      loadComments(0, false);
+    }
+  }
+
+  async function handleToggleLike() {
+    setLiking(true);
+    setError(null);
+    try {
+      const updated = post.likedByMe
+        ? await contentService.unlikePost(post.id)
+        : await contentService.likePost(post.id);
+      if (onUpdated) onUpdated(updated);
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : 'Không thể cập nhật lượt thích.');
+    } finally {
+      setLiking(false);
+    }
+  }
+
+  async function handleSaveEdit(e) {
+    e.preventDefault();
+    const trimmed = editContent.trim();
+    if (!trimmed) {
+      setError('Nội dung bài viết không được để trống.');
+      return;
+    }
+    setSavingEdit(true);
+    setError(null);
+    try {
+      const updated = await contentService.updatePost(post.id, {
+        content: trimmed,
+        visibility: editVisibility
+      });
+      setEditing(false);
+      if (onUpdated) onUpdated(updated);
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : 'Không thể cập nhật bài viết.');
+    } finally {
+      setSavingEdit(false);
+    }
+  }
+
+  async function handleDeletePost() {
+    if (!window.confirm('Bạn có chắc muốn xóa bài viết này?')) return;
+    setDeleting(true);
+    setError(null);
+    try {
+      await contentService.deletePost(post.id);
+      if (onDeleted) onDeleted(post.id);
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : 'Không thể xóa bài viết.');
+      setDeleting(false);
+    }
+  }
+
+  async function handleAddComment(e) {
+    e.preventDefault();
+    const trimmed = newComment.trim();
+    if (!trimmed) return;
+
+    setSendingComment(true);
+    setError(null);
+    try {
+      const created = await contentService.addComment(post.id, trimmed);
+      setNewComment('');
+      setComments((prev) => [...prev, created]);
+      setCommentsLoaded(true);
+      await resolveCommentAuthors([created]);
+      if (onUpdated) {
+        onUpdated({ ...post, commentCount: (post.commentCount || 0) + 1 });
+      }
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : 'Không thể gửi bình luận.');
+    } finally {
+      setSendingComment(false);
+    }
+  }
+
+  async function handleDeleteComment(commentId) {
+    setDeletingCommentId(commentId);
+    setError(null);
+    try {
+      await contentService.deleteComment(post.id, commentId);
+      setComments((prev) => prev.filter((c) => c.id !== commentId));
+      if (onUpdated) {
+        onUpdated({ ...post, commentCount: Math.max((post.commentCount || 1) - 1, 0) });
+      }
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : 'Không thể xóa bình luận.');
+    } finally {
+      setDeletingCommentId(null);
+    }
+  }
+
+  function getCommentAuthor(uid) {
+    return userMap[uid] || commentAuthors[uid] || null;
+  }
+
+  return (
+    <article className="card post-card">
+      <div className="post-card-header">
+        <Link to={profilePath} className="post-author-link">
+          <div className="post-avatar">{initial}</div>
+          <div className="post-author-meta">
+            <div className="post-author-name">{displayName}</div>
+            <div className="post-author-sub">
+              <span>{handle}</span>
+              <span>·</span>
+              <span>{formatDateTime(post.createdAt)}</span>
+              {isEdited && <span>(đã chỉnh sửa)</span>}
+            </div>
+          </div>
+        </Link>
+
+        <div className="post-header-right">
+          <span className="post-visibility-pill" title={visInfo.label}>
+            <VisIcon size={13} />
+            <span>{visInfo.label}</span>
+          </span>
+
+          {post.editable && !editing && (
+            <div className="post-owner-actions">
+              <button
+                type="button"
+                className="post-icon-btn"
+                title="Chỉnh sửa bài viết"
+                onClick={() => {
+                  setEditContent(post.content);
+                  setEditVisibility(post.visibility);
+                  setEditing(true);
+                }}
+              >
+                <Pencil size={15} />
+              </button>
+              <button
+                type="button"
+                className="post-icon-btn post-icon-btn-danger"
+                title="Xóa bài viết"
+                disabled={deleting}
+                onClick={handleDeletePost}
+              >
+                {deleting ? <Loader2 size={15} className="spin" /> : <Trash2 size={15} />}
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {error && (
+        <div className="alert alert-error post-card-alert" role="alert">
+          <AlertCircle size={16} />
+          <span>{error}</span>
+        </div>
+      )}
+
+      {editing ? (
+        <form className="post-edit-form" onSubmit={handleSaveEdit}>
+          <textarea
+            className="textarea"
+            rows={3}
+            maxLength={5000}
+            value={editContent}
+            onChange={(e) => setEditContent(e.target.value)}
+            disabled={savingEdit}
+          />
+          <div className="post-edit-footer">
+            <select
+              className="input post-edit-select"
+              value={editVisibility}
+              onChange={(e) => setEditVisibility(e.target.value)}
+              disabled={savingEdit}
+            >
+              <option value="PUBLIC">Công khai</option>
+              <option value="FRIENDS">Bạn bè</option>
+              <option value="FOLLOWERS">Người theo dõi</option>
+              <option value="PRIVATE">Chỉ mình tôi</option>
+            </select>
+            <div className="post-edit-buttons">
+              <button
+                type="button"
+                className="btn btn-secondary"
+                disabled={savingEdit}
+                onClick={() => setEditing(false)}
+              >
+                <X size={15} />
+                <span>Hủy</span>
+              </button>
+              <button type="submit" className="btn btn-primary" disabled={savingEdit}>
+                {savingEdit ? <Loader2 size={15} className="spin" /> : <Check size={15} />}
+                <span>Lưu</span>
+              </button>
+            </div>
+          </div>
+        </form>
+      ) : (
+        <p className="post-content">{post.content}</p>
+      )}
+
+      <div className="post-actions-bar">
+        <button
+          type="button"
+          className={'post-action-btn' + (post.likedByMe ? ' liked' : '')}
+          disabled={liking}
+          onClick={handleToggleLike}
+        >
+          <Heart size={17} fill={post.likedByMe ? 'currentColor' : 'none'} />
+          <span>{post.likedByMe ? 'Đã thích' : 'Thích'}</span>
+          <span className="post-action-count">{post.likeCount}</span>
+        </button>
+
+        <button
+          type="button"
+          className={'post-action-btn' + (commentsOpen ? ' active' : '')}
+          onClick={handleToggleComments}
+        >
+          <MessageCircle size={17} />
+          <span>Bình luận</span>
+          <span className="post-action-count">{post.commentCount}</span>
+        </button>
+      </div>
+
+      {commentsOpen && (
+        <div className="post-comments-section">
+          <form className="post-comment-form" onSubmit={handleAddComment}>
+            <input
+              className="input post-comment-input"
+              placeholder="Viết bình luận..."
+              maxLength={2000}
+              value={newComment}
+              onChange={(e) => setNewComment(e.target.value)}
+              disabled={sendingComment}
+            />
+            <button
+              type="submit"
+              className="btn btn-primary"
+              disabled={sendingComment || !newComment.trim()}
+            >
+              {sendingComment ? <Loader2 size={15} className="spin" /> : <Send size={15} />}
+              <span>Gửi</span>
+            </button>
+          </form>
+
+          {commentsLoading && !commentsLoaded ? (
+            <div className="post-comments-loading">
+              <Loader2 size={16} className="spin" />
+              <span>Đang tải bình luận...</span>
+            </div>
+          ) : comments.length === 0 ? (
+            <p className="post-comments-empty">Chưa có bình luận nào. Hãy là người đầu tiên!</p>
+          ) : (
+            <ul className="post-comments-list">
+              {comments.map((c) => {
+                const ca = getCommentAuthor(c.authorId);
+                const cName = ca?.displayName || 'Người dùng #' + c.authorId.slice(0, 8);
+                const cPath = '/users/' + encodeURIComponent(ca?.username || c.authorId);
+                return (
+                  <li key={c.id} className="post-comment-item">
+                    <div className="post-comment-avatar">{(cName[0] || '?').toUpperCase()}</div>
+                    <div className="post-comment-body">
+                      <div className="post-comment-head">
+                        <Link to={cPath} className="post-comment-author">
+                          {cName}
+                        </Link>
+                        <span className="post-comment-time">{formatDateTime(c.createdAt)}</span>
+                      </div>
+                      <div className="post-comment-text">{c.content}</div>
+                    </div>
+                    {c.deletable && (
+                      <button
+                        type="button"
+                        className="post-icon-btn post-icon-btn-danger"
+                        title="Xóa bình luận"
+                        disabled={deletingCommentId === c.id}
+                        onClick={() => handleDeleteComment(c.id)}
+                      >
+                        {deletingCommentId === c.id ? (
+                          <Loader2 size={14} className="spin" />
+                        ) : (
+                          <Trash2 size={14} />
+                        )}
+                      </button>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+
+          {commentsHasNext && (
+            <button
+              type="button"
+              className="btn btn-secondary post-load-more-comments"
+              disabled={commentsLoading}
+              onClick={() => loadComments(commentsPage + 1, true)}
+            >
+              {commentsLoading ? 'Đang tải...' : 'Xem thêm bình luận'}
+            </button>
+          )}
+        </div>
+      )}
+    </article>
+  );
+}
+
+
+===== apps\social-web\src\components\PostComposer.jsx =====
+import { useState } from 'react';
+import { AlertCircle, Globe, Loader2, Lock, Send, UserCheck, Users } from 'lucide-react';
+import { contentService } from '../services/contentService';
+import { ApiClientError } from '../services/apiClient';
+import './PostComposer.css';
+
+const VISIBILITY_OPTIONS = [
+  { value: 'PUBLIC', label: 'Công khai', Icon: Globe },
+  { value: 'FRIENDS', label: 'Bạn bè', Icon: Users },
+  { value: 'FOLLOWERS', label: 'Người theo dõi', Icon: UserCheck },
+  { value: 'PRIVATE', label: 'Chỉ mình tôi', Icon: Lock }
+];
+
+export function PostComposer({ onCreated, placeholder = 'Bạn đang nghĩ gì?' }) {
+  const [content, setContent] = useState('');
+  const [visibility, setVisibility] = useState('PUBLIC');
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState(null);
+
+  async function handleSubmit(e) {
+    e.preventDefault();
+    const trimmed = content.trim();
+    if (!trimmed) {
+      setError('Vui lòng nhập nội dung bài viết.');
+      return;
+    }
+
+    setSubmitting(true);
+    setError(null);
+    try {
+      const created = await contentService.createPost(trimmed, visibility);
+      setContent('');
+      if (onCreated) {
+        onCreated(created);
+      }
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : 'Không thể đăng bài viết.');
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <div className="card post-composer-card">
+      <form className="post-composer-form" onSubmit={handleSubmit}>
+        <textarea
+          className="textarea post-composer-textarea"
+          rows={3}
+          maxLength={5000}
+          placeholder={placeholder}
+          value={content}
+          onChange={(e) => setContent(e.target.value)}
+          disabled={submitting}
+        />
+
+        {error && (
+          <div className="alert alert-error" role="alert">
+            <AlertCircle size={16} />
+            <span>{error}</span>
+          </div>
+        )}
+
+        <div className="post-composer-footer">
+          <div className="post-composer-controls">
+            <label htmlFor="composer-visibility" className="sr-only">
+              Quyền xem bài viết
+            </label>
+            <select
+              id="composer-visibility"
+              className="input post-composer-select"
+              value={visibility}
+              onChange={(e) => setVisibility(e.target.value)}
+              disabled={submitting}
+            >
+              {VISIBILITY_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+            <span className="post-composer-counter">{content.length}/5000</span>
+          </div>
+
+          <button
+            type="submit"
+            className="btn btn-primary"
+            disabled={submitting || !content.trim()}
+          >
+            {submitting ? <Loader2 size={16} className="spin" /> : <Send size={16} />}
+            <span>{submitting ? 'Đang đăng...' : 'Đăng bài'}</span>
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+
+===== apps\social-web\src\pages\FeedPage.jsx =====
+import { useCallback, useEffect, useState } from 'react';
+import { AlertCircle, Compass, Loader2, RefreshCw, Users } from 'lucide-react';
+import { contentService } from '../services/contentService';
+import { userService } from '../services/userService';
+import { ApiClientError } from '../services/apiClient';
+import { useAuthStore } from '../stores/authStore';
+import { PostComposer } from '../components/PostComposer';
+import { PostCard } from '../components/PostCard';
+import './FeedPage.css';
+
+export function FeedPage() {
+  const { accountId, username, profile: myProfile } = useAuthStore();
+
+  const [scope, setScope] = useState('following');
+  const [posts, setPosts] = useState([]);
+  const [userMap, setUserMap] = useState({});
+  const [page, setPage] = useState(0);
+  const [hasNext, setHasNext] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [error, setError] = useState(null);
+
+  const hydrateAuthors = useCallback(async (items) => {
+    const ids = Array.from(new Set((items || []).map((p) => p.authorId).filter(Boolean)));
+    if (ids.length === 0) return;
+
+    const summaries = await userService.getUserSummaries(ids).catch(() => []);
+    if (summaries && summaries.length > 0) {
+      setUserMap((prev) => {
+        const next = { ...prev };
+        for (const s of summaries) {
+          next[s.userId] = s;
+        }
+        return next;
+      });
+    }
+  }, []);
+
+  const loadFeed = useCallback(
+    async (targetScope, targetPage = 0, append = false) => {
+      if (append) {
+        setLoadingMore(true);
+      } else {
+        setLoading(true);
+      }
+      setError(null);
+
+      try {
+        const res = await contentService.getFeed(targetScope, targetPage, 10);
+        const items = res.items || [];
+        setPosts((prev) => (append ? [...prev, ...items] : items));
+        setPage(res.page || 0);
+        setHasNext(Boolean(res.hasNext));
+        await hydrateAuthors(items);
+      } catch (err) {
+        setError(err instanceof ApiClientError ? err.message : 'Không thể tải bảng tin.');
+      } finally {
+        setLoading(false);
+        setLoadingMore(false);
+      }
+    },
+    [hydrateAuthors]
+  );
+
+  useEffect(() => {
+    loadFeed(scope, 0, false);
+  }, [scope, loadFeed]);
+
+  function handlePostCreated(created) {
+    setPosts((prev) => [created, ...prev]);
+    if (accountId && !userMap[accountId]) {
+      setUserMap((prev) => ({
+        ...prev,
+        [accountId]: {
+          userId: accountId,
+          username: myProfile?.username || username,
+          displayName: myProfile?.displayName || username
+        }
+      }));
+    }
+  }
+
+  function handlePostUpdated(updated) {
+    setPosts((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
+  }
+
+  function handlePostDeleted(postId) {
+    setPosts((prev) => prev.filter((p) => p.id !== postId));
+  }
+
+  return (
+    <div className="feed-page">
+      <div className="page-header">
+        <div>
+          <h1 className="page-title">Bảng tin</h1>
+          <p className="page-subtitle">
+            Cập nhật bài viết mới nhất từ bạn bè, người theo dõi và cộng đồng.
+          </p>
+        </div>
+
+        <button
+          type="button"
+          className="btn btn-secondary"
+          disabled={loading}
+          onClick={() => loadFeed(scope, 0, false)}
+        >
+          <RefreshCw size={16} className={loading ? 'spin' : ''} />
+          <span>Làm mới</span>
+        </button>
+      </div>
+
+      <PostComposer onCreated={handlePostCreated} />
+
+      <div className="feed-scope-tabs" role="tablist">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={scope === 'following'}
+          className={'feed-scope-tab' + (scope === 'following' ? ' active' : '')}
+          onClick={() => setScope('following')}
+        >
+          <Users size={16} />
+          <span>Đang theo dõi</span>
+        </button>
+
+        <button
+          type="button"
+          role="tab"
+          aria-selected={scope === 'discover'}
+          className={'feed-scope-tab' + (scope === 'discover' ? ' active' : '')}
+          onClick={() => setScope('discover')}
+        >
+          <Compass size={16} />
+          <span>Khám phá (Công khai)</span>
+        </button>
+      </div>
+
+      {error && (
+        <div className="alert alert-error" role="alert">
+          <AlertCircle size={18} />
+          <span>{error}</span>
+        </div>
+      )}
+
+      {loading ? (
+        <div className="card loading-card">
+          <Loader2 size={20} className="spin" />
+          <span>Đang tải bảng tin...</span>
+        </div>
+      ) : posts.length === 0 ? (
+        <div className="card feed-empty-card">
+          <p className="feed-empty-text">
+            {scope === 'following'
+              ? 'Bảng tin đang trống. Hãy đăng bài đầu tiên hoặc kết bạn / theo dõi thêm mọi người!'
+              : 'Chưa có bài viết công khai nào để khám phá.'}
+          </p>
+        </div>
+      ) : (
+        <div className="feed-list">
+          {posts.map((post) => (
+            <PostCard
+              key={post.id}
+              post={post}
+              author={userMap[post.authorId]}
+              userMap={userMap}
+              onUpdated={handlePostUpdated}
+              onDeleted={handlePostDeleted}
+            />
+          ))}
+
+          {hasNext && (
+            <div className="feed-load-more-wrap">
+              <button
+                type="button"
+                className="btn btn-secondary"
+                disabled={loadingMore}
+                onClick={() => loadFeed(scope, page + 1, true)}
+              >
+                {loadingMore ? <Loader2 size={16} className="spin" /> : null}
+                <span>{loadingMore ? 'Đang tải thêm...' : 'Tải thêm bài viết'}</span>
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+
+===== apps\social-web\src\pages\ProfilePage.jsx =====
+import { useCallback, useEffect, useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import {
+  AlertCircle,
+  Ban,
+  Calendar,
+  Check,
+  CheckCircle2,
+  Clock,
+  FileText,
+  Globe,
+  Link as LinkIcon,
+  Loader2,
+  Lock,
+  MapPin,
+  Pencil,
+  Save,
+  Search,
+  UserCheck,
+  UserMinus,
+  UserPlus,
+  Users,
+  X
+} from 'lucide-react';
+import { userService } from '../services/userService';
+import { socialService } from '../services/socialService';
+import { contentService } from '../services/contentService';
+import { ApiClientError } from '../services/apiClient';
+import { useAuthStore } from '../stores/authStore';
+import { PostComposer } from '../components/PostComposer';
+import { PostCard } from '../components/PostCard';
+import './ProfilePage.css';
+
+export function ProfilePage() {
+  const { id } = useParams();
+  const navigate = useNavigate();
+  const { accountId, username, setProfile: setStoreProfile } = useAuthStore();
+
+  const isOwnProfile =
+    !id ||
+    id === accountId ||
+    (username && id.toLowerCase() === username.toLowerCase());
+
+  const [profile, setProfile] = useState(null);
+  const [relationship, setRelationship] = useState(null);
+  const [stats, setStats] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [actionLoading, setActionLoading] = useState(false);
+  const [error, setError] = useState(null);
+  const [actionMessage, setActionMessage] = useState(null);
+  const [success, setSuccess] = useState(null);
+
+  const [ownTab, setOwnTab] = useState('posts');
+
+  // Timeline posts state
+  const [posts, setPosts] = useState([]);
+  const [postsPage, setPostsPage] = useState(0);
+  const [postsHasNext, setPostsHasNext] = useState(false);
+  const [postsLoading, setPostsLoading] = useState(false);
+  const [postsLoadingMore, setPostsLoadingMore] = useState(false);
+
+  const [displayName, setDisplayName] = useState('');
+  const [bio, setBio] = useState('');
+  const [dateOfBirth, setDateOfBirth] = useState('');
+  const [location, setLocation] = useState('');
+  const [website, setWebsite] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  const [lookupValue, setLookupValue] = useState('');
+
+  const effectiveOwnProfile = isOwnProfile || (profile && profile.userId === accountId);
+
+  const loadUserPosts = useCallback(async (targetUserId, page = 0, append = false) => {
+    if (append) {
+      setPostsLoadingMore(true);
+    } else {
+      setPostsLoading(true);
+    }
+    try {
+      const res = await contentService.getUserPosts(targetUserId, page, 10);
+      const items = res.items || [];
+      setPosts((prev) => (append ? [...prev, ...items] : items));
+      setPostsPage(res.page || 0);
+      setPostsHasNext(Boolean(res.hasNext));
+    } catch {
+      if (!append) setPosts([]);
+    } finally {
+      setPostsLoading(false);
+      setPostsLoadingMore(false);
+    }
+  }, []);
+
+  const loadProfileAndSocial = useCallback(async () => {
+    setError(null);
+    const data = isOwnProfile
+      ? await userService.getMyProfile()
+      : await userService.getProfileByIdentifier(id);
+
+    setProfile(data);
+
+    const own = isOwnProfile || data.userId === accountId;
+    if (own) {
+      setStoreProfile(data);
+      setDisplayName(data.displayName || '');
+      setBio(data.bio || '');
+      setDateOfBirth(data.dateOfBirth || '');
+      setLocation(data.location || '');
+      setWebsite(data.website || '');
+      setRelationship(null);
+    }
+
+    const [statsData, relData] = await Promise.all([
+      socialService.getStats(data.userId).catch(() => null),
+      own ? Promise.resolve(null) : socialService.getRelationship(data.userId).catch(() => null)
+    ]);
+
+    setStats(statsData);
+    setRelationship(relData);
+
+    if (relData?.blockedByMe) {
+      setPosts([]);
+      setPostsHasNext(false);
+    } else {
+      await loadUserPosts(data.userId, 0, false);
+    }
+  }, [accountId, id, isOwnProfile, loadUserPosts, setStoreProfile]);
+
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    setError(null);
+    setSuccess(null);
+    setActionMessage(null);
+    setOwnTab('posts');
+
+    loadProfileAndSocial()
+      .catch((err) => {
+        if (!active) return;
+        setProfile(null);
+        setRelationship(null);
+        setStats(null);
+        setPosts([]);
+        setError(err instanceof ApiClientError ? err.message : 'Không thể tải hồ sơ người dùng.');
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [loadProfileAndSocial]);
+
+  async function runSocialAction(actionFn, doneMessage) {
+    if (!profile) return;
+    setActionLoading(true);
+    setError(null);
+    setActionMessage(null);
+    try {
+      await actionFn();
+      await loadProfileAndSocial();
+      if (doneMessage) {
+        setActionMessage(doneMessage);
+      }
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : 'Thao tác không thành công.');
+    } finally {
+      setActionLoading(false);
+    }
+  }
+
+  async function handleSave(e) {
+    e.preventDefault();
+    setSaving(true);
+    setError(null);
+    setSuccess(null);
+    try {
+      const updated = await userService.updateMyProfile({
+        displayName: displayName.trim(),
+        bio: bio.trim(),
+        dateOfBirth: dateOfBirth || undefined,
+        location: location.trim(),
+        website: website.trim(),
+        onboardingCompleted: true
+      });
+      setProfile(updated);
+      setStoreProfile(updated);
+      setSuccess('Đã lưu thay đổi hồ sơ thành công.');
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : 'Không thể cập nhật hồ sơ.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  function handleLookup(e) {
+    e.preventDefault();
+    if (lookupValue.trim()) {
+      navigate('/users/' + encodeURIComponent(lookupValue.trim()));
+    }
+  }
+
+  function handleBlock() {
+    if (!profile) return;
+    const confirmed = window.confirm(
+      'Chặn @' + profile.username + '? Hai bạn sẽ tự động hủy kết bạn và bỏ theo dõi nhau.'
+    );
+    if (!confirmed) return;
+    runSocialAction(() => socialService.block(profile.userId), 'Đã chặn người dùng này.');
+  }
+
+  const authorSummary = profile
+    ? {
+        userId: profile.userId,
+        username: profile.username,
+        displayName: profile.displayName
+      }
+    : null;
+  const profileUserMap = authorSummary ? { [authorSummary.userId]: authorSummary } : {};
+
+  return (
+    <div>
+      <div className="page-header">
+        <div>
+          <h1 className="page-title">{effectiveOwnProfile ? 'Hồ sơ của tôi' : 'Hồ sơ thành viên'}</h1>
+          <p className="page-subtitle">
+            {effectiveOwnProfile
+              ? 'Quản lý bài viết và thông tin hiển thị cá nhân của bạn.'
+              : 'Dữ liệu được lọc trực tiếp tại backend theo quan hệ và chính sách quyền riêng tư.'}
+          </p>
+        </div>
+
+        <form className="profile-lookup-form" onSubmit={handleLookup}>
+          <input
+            className="input profile-lookup-input"
+            value={lookupValue}
+            onChange={(e) => setLookupValue(e.target.value)}
+            placeholder="Nhập username hoặc UUID..."
+            aria-label="Tìm hồ sơ theo username hoặc UUID"
+          />
+          <button type="submit" className="btn btn-secondary">
+            <Search size={18} />
+            <span>Xem</span>
+          </button>
+        </form>
+      </div>
+
+      {loading && (
+        <div className="card loading-card">
+          <Loader2 size={20} className="spin" />
+          <span>Đang tải hồ sơ...</span>
+        </div>
+      )}
+
+      {!loading && error && (
+        <div className="alert alert-error" role="alert">
+          <AlertCircle size={18} />
+          <span>{error}</span>
+        </div>
+      )}
+
+      {!loading && actionMessage && (
+        <div className="alert alert-success" role="status">
+          <CheckCircle2 size={18} />
+          <span>{actionMessage}</span>
+        </div>
+      )}
+
+      {!loading && profile && (
+        <>
+          <div className="card">
+            <div className="profile-header-row">
+              <div>
+                <h2 className="profile-name">{profile.displayName}</h2>
+                <div className="profile-handle-row">
+                  <span className="page-subtitle">@{profile.username}</span>
+                  {relationship?.followedBy && (
+                    <span className="profile-chip">Đang theo dõi bạn</span>
+                  )}
+                  {relationship?.friend && (
+                    <span className="profile-chip profile-chip-friend">Bạn bè</span>
+                  )}
+                </div>
+              </div>
+              <span className={'badge ' + (profile.profileVisibility === 'PUBLIC' ? 'badge-public' : 'badge-private')}>
+                {profile.profileVisibility === 'PUBLIC' ? <Globe size={14} /> : <Lock size={14} />}
+                <span>{profile.profileVisibility}</span>
+              </span>
+            </div>
+
+            {stats && (
+              <div className="profile-stats-row">
+                <div className="profile-stat-item">
+                  <strong>{stats.friendsCount}</strong>
+                  <span>Bạn bè</span>
+                </div>
+                <div className="profile-stat-item">
+                  <strong>{stats.followersCount}</strong>
+                  <span>Người theo dõi</span>
+                </div>
+                <div className="profile-stat-item">
+                  <strong>{stats.followingCount}</strong>
+                  <span>Đang theo dõi</span>
+                </div>
+                {effectiveOwnProfile && (
+                  <Link to="/friends" className="profile-manage-link">
+                    <Users size={15} />
+                    <span>Quản lý kết nối</span>
+                  </Link>
+                )}
+              </div>
+            )}
+
+            {!effectiveOwnProfile && relationship && (
+              <div className="profile-social-actions">
+                {relationship.blockedByMe ? (
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    disabled={actionLoading}
+                    onClick={() =>
+                      runSocialAction(
+                        () => socialService.unblock(profile.userId),
+                        'Đã bỏ chặn người dùng.'
+                      )
+                    }
+                  >
+                    {actionLoading ? <Loader2 size={16} className="spin" /> : <Ban size={16} />}
+                    <span>Bỏ chặn</span>
+                  </button>
+                ) : (
+                  <>
+                    {relationship.friend ? (
+                      <button
+                        type="button"
+                        className="btn btn-secondary"
+                        disabled={actionLoading}
+                        onClick={() =>
+                          runSocialAction(
+                            () => socialService.unfriend(profile.userId),
+                            'Đã hủy kết bạn.'
+                          )
+                        }
+                      >
+                        <UserMinus size={16} />
+                        <span>Hủy kết bạn</span>
+                      </button>
+                    ) : relationship.pendingIncomingRequestId ? (
+                      <>
+                        <button
+                          type="button"
+                          className="btn btn-primary"
+                          disabled={actionLoading}
+                          onClick={() =>
+                            runSocialAction(
+                              () => socialService.acceptFriendRequest(relationship.pendingIncomingRequestId),
+                              'Đã chấp nhận lời mời kết bạn.'
+                            )
+                          }
+                        >
+                          <Check size={16} />
+                          <span>Chấp nhận kết bạn</span>
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-secondary"
+                          disabled={actionLoading}
+                          onClick={() =>
+                            runSocialAction(
+                              () => socialService.rejectFriendRequest(relationship.pendingIncomingRequestId),
+                              'Đã từ chối lời mời kết bạn.'
+                            )
+                          }
+                        >
+                          <X size={16} />
+                          <span>Từ chối</span>
+                        </button>
+                      </>
+                    ) : relationship.pendingOutgoingRequestId ? (
+                      <button
+                        type="button"
+                        className="btn btn-secondary"
+                        disabled={actionLoading}
+                        onClick={() =>
+                          runSocialAction(
+                            () => socialService.cancelFriendRequest(relationship.pendingOutgoingRequestId),
+                            'Đã hủy lời mời kết bạn.'
+                          )
+                        }
+                      >
+                        <Clock size={16} />
+                        <span>Hủy lời mời</span>
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        className="btn btn-primary"
+                        disabled={actionLoading}
+                        onClick={() =>
+                          runSocialAction(
+                            () => socialService.sendFriendRequest(profile.userId),
+                            'Đã gửi lời mời kết bạn.'
+                          )
+                        }
+                      >
+                        <UserPlus size={16} />
+                        <span>Kết bạn</span>
+                      </button>
+                    )}
+
+                    {relationship.following ? (
+                      <button
+                        type="button"
+                        className="btn btn-secondary"
+                        disabled={actionLoading}
+                        onClick={() =>
+                          runSocialAction(
+                            () => socialService.unfollow(profile.userId),
+                            'Đã bỏ theo dõi.'
+                          )
+                        }
+                      >
+                        <UserCheck size={16} />
+                        <span>Đang theo dõi</span>
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        className="btn btn-secondary"
+                        disabled={actionLoading}
+                        onClick={() =>
+                          runSocialAction(
+                            () => socialService.follow(profile.userId),
+                            'Đã theo dõi người dùng này.'
+                          )
+                        }
+                      >
+                        <UserPlus size={16} />
+                        <span>Theo dõi</span>
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      className="btn btn-danger-outline"
+                      disabled={actionLoading}
+                      onClick={handleBlock}
+                    >
+                      <Ban size={16} />
+                      <span>Chặn</span>
+                    </button>
+                  </>
+                )}
+              </div>
+            )}
+
+            {relationship?.blockedByMe ? (
+              <div className="alert alert-warning profile-restricted-alert">
+                <Ban size={18} />
+                <span>
+                  Bạn đang chặn <strong>@{profile.username}</strong>. Bấm <strong>Bỏ chặn</strong> nếu muốn xem lại hồ sơ và tương tác.
+                </span>
+              </div>
+            ) : profile.restrictedView ? (
+              <div className="alert alert-warning profile-restricted-alert">
+                <Lock size={18} />
+                <span>
+                  Hồ sơ này đang ở chế độ hạn chế (<strong>{profile.profileVisibility}</strong>). Thông tin tiểu sử, ngày sinh, địa điểm và website đã được ẩn bởi backend.
+                </span>
+              </div>
+            ) : (
+              <>
+                {profile.bio && <p className="profile-bio">{profile.bio}</p>}
+                <div className="profile-meta-list">
+                  {profile.location && (
+                    <span className="profile-meta-item">
+                      <MapPin size={16} />
+                      {profile.location}
+                    </span>
+                  )}
+                  {profile.dateOfBirth && (
+                    <span className="profile-meta-item">
+                      <Calendar size={16} />
+                      {profile.dateOfBirth}
+                    </span>
+                  )}
+                  {profile.website && (
+                    <span className="profile-meta-item">
+                      <LinkIcon size={16} />
+                      <a href={profile.website} target="_blank" rel="noreferrer">
+                        {profile.website}
+                      </a>
+                    </span>
+                  )}
+                </div>
+              </>
+            )}
+          </div>
+
+          {effectiveOwnProfile && (
+            <div className="profile-subtabs" role="tablist">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={ownTab === 'posts'}
+                className={'profile-subtab' + (ownTab === 'posts' ? ' active' : '')}
+                onClick={() => setOwnTab('posts')}
+              >
+                <FileText size={16} />
+                <span>Bài viết</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={ownTab === 'edit'}
+                className={'profile-subtab' + (ownTab === 'edit' ? ' active' : '')}
+                onClick={() => setOwnTab('edit')}
+              >
+                <Pencil size={16} />
+                <span>Chỉnh sửa hồ sơ</span>
+              </button>
+            </div>
+          )}
+
+          {effectiveOwnProfile && ownTab === 'edit' && (
+            <div className="card">
+              <h3 className="profile-edit-title">Chỉnh sửa thông tin cá nhân</h3>
+
+              {success && (
+                <div className="alert alert-success" role="status">
+                  <CheckCircle2 size={18} />
+                  <span>{success}</span>
+                </div>
+              )}
+
+              <form className="form-grid" onSubmit={handleSave}>
+                <div className="form-grid-2">
+                  <div className="field">
+                    <label htmlFor="pf-displayName">Tên hiển thị</label>
+                    <input
+                      id="pf-displayName"
+                      className="input"
+                      value={displayName}
+                      onChange={(e) => setDisplayName(e.target.value)}
+                      required
+                      minLength={2}
+                      maxLength={100}
+                    />
+                  </div>
+                  <div className="field">
+                    <label htmlFor="pf-dob">Ngày sinh</label>
+                    <input
+                      id="pf-dob"
+                      type="date"
+                      className="input"
+                      value={dateOfBirth}
+                      onChange={(e) => setDateOfBirth(e.target.value)}
+                    />
+                  </div>
+                </div>
+
+                <div className="form-grid-2">
+                  <div className="field">
+                    <label htmlFor="pf-location">Địa điểm</label>
+                    <input
+                      id="pf-location"
+                      className="input"
+                      value={location}
+                      onChange={(e) => setLocation(e.target.value)}
+                      maxLength={120}
+                    />
+                  </div>
+                  <div className="field">
+                    <label htmlFor="pf-website">Website</label>
+                    <input
+                      id="pf-website"
+                      className="input"
+                      value={website}
+                      onChange={(e) => setWebsite(e.target.value)}
+                      placeholder="https://example.com"
+                      maxLength={255}
+                    />
+                  </div>
+                </div>
+
+                <div className="field">
+                  <label htmlFor="pf-bio">Tiểu sử</label>
+                  <textarea
+                    id="pf-bio"
+                    className="textarea"
+                    value={bio}
+                    onChange={(e) => setBio(e.target.value)}
+                    maxLength={500}
+                  />
+                </div>
+
+                <div>
+                  <button type="submit" className="btn btn-primary" disabled={saving}>
+                    {saving ? <Loader2 size={18} className="spin" /> : <Save size={18} />}
+                    <span>{saving ? 'Đang lưu...' : 'Lưu thay đổi'}</span>
+                  </button>
+                </div>
+              </form>
+            </div>
+          )}
+
+          {(!effectiveOwnProfile || ownTab === 'posts') && !relationship?.blockedByMe && (
+            <section className="profile-posts-section">
+              {effectiveOwnProfile && (
+                <PostComposer
+                  placeholder="Chia sẻ điều gì đó lên dòng thời gian của bạn..."
+                  onCreated={(created) => setPosts((prev) => [created, ...prev])}
+                />
+              )}
+
+              {postsLoading ? (
+                <div className="card loading-card">
+                  <Loader2 size={18} className="spin" />
+                  <span>Đang tải bài viết...</span>
+                </div>
+              ) : posts.length === 0 ? (
+                <div className="card profile-posts-empty">
+                  {effectiveOwnProfile
+                    ? 'Bạn chưa đăng bài viết nào.'
+                    : 'Chưa có bài viết nào hiển thị với bạn.'}
+                </div>
+              ) : (
+                <div className="profile-posts-list">
+                  {posts.map((post) => (
+                    <PostCard
+                      key={post.id}
+                      post={post}
+                      author={authorSummary}
+                      userMap={profileUserMap}
+                      onUpdated={(updated) =>
+                        setPosts((prev) => prev.map((p) => (p.id === updated.id ? updated : p)))
+                      }
+                      onDeleted={(postId) =>
+                        setPosts((prev) => prev.filter((p) => p.id !== postId))
+                      }
+                    />
+                  ))}
+
+                  {postsHasNext && (
+                    <div className="profile-posts-more">
+                      <button
+                        type="button"
+                        className="btn btn-secondary"
+                        disabled={postsLoadingMore}
+                        onClick={() => loadUserPosts(profile.userId, postsPage + 1, true)}
+                      >
+                        {postsLoadingMore ? 'Đang tải thêm...' : 'Tải thêm bài viết'}
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+            </section>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+
+===== apps\social-web\src\services\apiClient.js =====
+import { useAuthStore } from '../stores/authStore';
+
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080';
+
+export class ApiClientError extends Error {
+  constructor(err) {
+    super(err.message || 'Đã xảy ra lỗi khi kết nối máy chủ');
+    this.status = err.status;
+    this.code = err.code;
+    this.details = err.details;
+  }
+}
+
+function safeParseJson(text) {
+  if (!text) return null;
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+}
+
+async function tryRefreshToken() {
+  const { refreshToken, setSession, clearSession } = useAuthStore.getState();
+  if (!refreshToken) {
+    clearSession();
+    return null;
+  }
+  try {
+    const res = await fetch(API_BASE_URL + '/api/v1/auth/refresh', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ refreshToken })
+    });
+    if (!res.ok) {
+      clearSession();
+      return null;
+    }
+    const data = await res.json();
+    setSession(data);
+    return data.accessToken;
+  } catch {
+    clearSession();
+    return null;
+  }
+}
+
+export async function apiRequest(path, options = {}, retryAfterRefresh = true) {
+  const { auth = true, headers, ...rest } = options;
+  const reqHeaders = new Headers(headers);
+
+  if (!reqHeaders.has('Content-Type') && rest.body) {
+    reqHeaders.set('Content-Type', 'application/json');
+  }
+
+  if (auth) {
+    const token = useAuthStore.getState().accessToken;
+    if (token) {
+      reqHeaders.set('Authorization', 'Bearer ' + token);
+    }
+  }
+
+  const response = await fetch(API_BASE_URL + path, {
+    ...rest,
+    headers: reqHeaders
+  });
+
+  if (response.status === 401 && auth && retryAfterRefresh) {
+    const newToken = await tryRefreshToken();
+    if (newToken) {
+      return apiRequest(path, options, false);
+    }
+  }
+
+  if (response.status === 204) {
+    return undefined;
+  }
+
+  const text = await response.text();
+  const payload = safeParseJson(text);
+
+  if (!response.ok) {
+    throw new ApiClientError(
+      payload && typeof payload === 'object'
+        ? {
+            status: response.status,
+            ...payload,
+            message: payload.message || response.statusText || 'Yêu cầu thất bại'
+          }
+        : { status: response.status, message: response.statusText || 'Yêu cầu thất bại' }
+    );
+  }
+
+  return payload;
+}
+
+
+===== apps\social-web\src\services\contentService.js =====
+import { apiRequest } from './apiClient';
+
+export const contentService = {
+  createPost(content, visibility = 'PUBLIC') {
+    return apiRequest('/api/v1/posts', {
+      method: 'POST',
+      body: JSON.stringify({ content, visibility })
+    });
+  },
+
+  updatePost(postId, payload) {
+    return apiRequest('/api/v1/posts/' + encodeURIComponent(postId), {
+      method: 'PATCH',
+      body: JSON.stringify(payload)
+    });
+  },
+
+  deletePost(postId) {
+    return apiRequest('/api/v1/posts/' + encodeURIComponent(postId), {
+      method: 'DELETE'
+    });
+  },
+
+  getUserPosts(userId, page = 0, size = 10) {
+    return apiRequest(
+      '/api/v1/posts/user/' + encodeURIComponent(userId) + '?page=' + page + '&size=' + size
+    );
+  },
+
+  getFeed(scope = 'following', page = 0, size = 10) {
+    return apiRequest(
+      '/api/v1/feed?scope=' + encodeURIComponent(scope) + '&page=' + page + '&size=' + size
+    );
+  },
+
+  likePost(postId) {
+    return apiRequest('/api/v1/posts/' + encodeURIComponent(postId) + '/like', {
+      method: 'POST'
+    });
+  },
+
+  unlikePost(postId) {
+    return apiRequest('/api/v1/posts/' + encodeURIComponent(postId) + '/like', {
+      method: 'DELETE'
+    });
+  },
+
+  listComments(postId, page = 0, size = 20) {
+    return apiRequest(
+      '/api/v1/posts/' + encodeURIComponent(postId) + '/comments?page=' + page + '&size=' + size
+    );
+  },
+
+  addComment(postId, content) {
+    return apiRequest('/api/v1/posts/' + encodeURIComponent(postId) + '/comments', {
+      method: 'POST',
+      body: JSON.stringify({ content })
+    });
+  },
+
+  deleteComment(postId, commentId) {
+    return apiRequest(
+      '/api/v1/posts/' + encodeURIComponent(postId) + '/comments/' + encodeURIComponent(commentId),
+      { method: 'DELETE' }
+    );
+  }
+};
+
+
+===== apps\social-web\src\services\userService.js =====
+import { apiRequest } from './apiClient';
+
+export const userService = {
+  getMyProfile() {
+    return apiRequest('/api/v1/users/me');
+  },
+
+  updateMyProfile(payload) {
+    return apiRequest('/api/v1/users/me', {
+      method: 'PATCH',
+      body: JSON.stringify(payload)
+    });
+  },
+
+  getMyPrivacy() {
+    return apiRequest('/api/v1/users/me/privacy');
+  },
+
+  updateMyPrivacy(payload) {
+    return apiRequest('/api/v1/users/me/privacy', {
+      method: 'PATCH',
+      body: JSON.stringify(payload)
+    });
+  },
+
+  getProfileByIdentifier(identifier) {
+    return apiRequest('/api/v1/users/' + encodeURIComponent(identifier));
+  },
+
+  getUserSummaries(userIds) {
+    if (!userIds || userIds.length === 0) {
+      return Promise.resolve([]);
+    }
+    return apiRequest('/api/v1/users/batch', {
+      method: 'POST',
+      body: JSON.stringify({ userIds })
+    });
+  }
+};
+
+
+===== apps\social-web\vite.config.js =====
+import { defineConfig } from 'vite';
+import react from '@vitejs/plugin-react';
+
+export default defineConfig({
+  plugins: [react()],
+  server: {
+    port: 5173,
+    strictPort: true
+  }
+});

@@ -39,10 +39,10 @@ public class JwtAuthGlobalFilter implements GlobalFilter, Ordered {
     private final ObjectMapper objectMapper;
 
     public JwtAuthGlobalFilter(
-            @Value("${app.jwt.secret}") String secret,
+            @Value("${app.jwt.secret}") String jwtSecret,
             @Value("${app.jwt.issuer}") String issuer,
             ObjectMapper objectMapper) {
-        this.signingKey = Keys.hmacShaKeyFor(secret.getBytes(StandardCharsets.UTF_8));
+        this.signingKey = Keys.hmacShaKeyFor(jwtSecret.getBytes(StandardCharsets.UTF_8));
         this.issuer = issuer;
         this.objectMapper = objectMapper;
     }
@@ -61,7 +61,10 @@ public class JwtAuthGlobalFilter implements GlobalFilter, Ordered {
                 .build();
 
         String path = request.getURI().getPath();
-        if (request.getMethod() == HttpMethod.OPTIONS || PUBLIC_PATHS.contains(path)) {
+        boolean isPublicMediaRead = request.getMethod() == HttpMethod.GET
+                && path.startsWith("/api/v1/media/files/");
+
+        if (request.getMethod() == HttpMethod.OPTIONS || PUBLIC_PATHS.contains(path) || isPublicMediaRead) {
             return chain.filter(exchange.mutate().request(cleanedRequest).build());
         }
 

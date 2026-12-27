@@ -61,13 +61,15 @@ public class ContentService {
 
     @Transactional
     public PostResponse createPost(UUID me, CreatePostRequest request) {
-        String trimmed = request.content().trim();
-        if (trimmed.isEmpty()) {
+        String trimmed = request.content() != null ? request.content().trim() : "";
+        boolean hasMedia = request.mediaUrls() != null
+                && request.mediaUrls().stream().anyMatch(u -> u != null && !u.isBlank());
+        if (trimmed.isEmpty() && !hasMedia) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "EMPTY_CONTENT",
-                    "Nội dung bài viết không được chỉ gồm khoảng trắng.");
+                    "Bài viết phải có nội dung hoặc ít nhất một tệp media.");
         }
         PostVisibility visibility = request.visibility() != null ? request.visibility() : PostVisibility.PUBLIC;
-        Post saved = postRepository.save(new Post(me, trimmed, visibility));
+        Post saved = postRepository.save(new Post(me, trimmed, visibility, request.mediaUrls()));
         return PostResponse.from(saved, me, false);
     }
 
@@ -87,16 +89,18 @@ public class ContentService {
                     "Bạn chỉ có thể chỉnh sửa bài viết của chính mình.");
         }
 
-        String updatedContent = null;
-        if (request.content() != null) {
-            updatedContent = request.content().trim();
-            if (updatedContent.isEmpty()) {
-                throw new ApiException(HttpStatus.BAD_REQUEST, "EMPTY_CONTENT",
-                        "Nội dung bài viết không được để trống.");
-            }
+        String updatedContent = request.content() != null ? request.content().trim() : null;
+        String finalContent = updatedContent != null ? updatedContent : post.getContent();
+        List<String> finalMedia = request.mediaUrls() != null ? request.mediaUrls() : post.getMediaUrls();
+        boolean hasMedia = finalMedia != null
+                && finalMedia.stream().anyMatch(u -> u != null && !u.isBlank());
+
+        if ((finalContent == null || finalContent.isBlank()) && !hasMedia) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "EMPTY_CONTENT",
+                    "Bài viết phải có nội dung hoặc ít nhất một tệp media.");
         }
 
-        post.update(updatedContent, request.visibility());
+        post.update(updatedContent, request.visibility(), request.mediaUrls());
         Post saved = postRepository.save(post);
         boolean liked = reactionRepository.existsById(new PostReactionId(postId, me));
         return PostResponse.from(saved, me, liked);

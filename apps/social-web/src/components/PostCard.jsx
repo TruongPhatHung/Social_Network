@@ -1,8 +1,10 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   AlertCircle,
   Check,
+  ChevronLeft,
+  ChevronRight,
   Globe,
   Heart,
   Loader2,
@@ -17,7 +19,9 @@ import {
 } from 'lucide-react';
 import { contentService } from '../services/contentService';
 import { userService } from '../services/userService';
+import { mediaService } from '../services/mediaService';
 import { ApiClientError } from '../services/apiClient';
+import { UserAvatar } from './UserAvatar';
 import './PostCard.css';
 
 const VISIBILITY_META = {
@@ -51,6 +55,9 @@ export function PostCard({ post, author, userMap = {}, onUpdated, onDeleted }) {
   const [savingEdit, setSavingEdit] = useState(false);
   const [error, setError] = useState(null);
 
+  // Lightbox state
+  const [lightboxIndex, setLightboxIndex] = useState(null);
+
   // Comments state
   const [commentsOpen, setCommentsOpen] = useState(false);
   const [commentsLoaded, setCommentsLoaded] = useState(false);
@@ -66,11 +73,30 @@ export function PostCard({ post, author, userMap = {}, onUpdated, onDeleted }) {
   const displayName = author?.displayName || 'Người dùng #' + post.authorId.slice(0, 8);
   const handle = author?.username ? '@' + author.username : post.authorId.slice(0, 8);
   const profilePath = '/users/' + encodeURIComponent(author?.username || post.authorId);
-  const initial = (displayName[0] || '?').toUpperCase();
 
   const visInfo = VISIBILITY_META[post.visibility] || VISIBILITY_META.PUBLIC;
   const VisIcon = visInfo.Icon;
   const isEdited = post.updatedAt && post.createdAt && post.updatedAt !== post.createdAt;
+
+  const mediaUrls = Array.isArray(post.mediaUrls) ? post.mediaUrls.filter(Boolean) : [];
+  const imageUrls = mediaUrls.filter((u) => !mediaService.isVideoUrl(u));
+  const visibleMedia = mediaUrls.slice(0, 4);
+  const extraMediaCount = Math.max(mediaUrls.length - 4, 0);
+
+  useEffect(() => {
+    if (lightboxIndex === null) return;
+    function onKeyDown(e) {
+      if (e.key === 'Escape') {
+        setLightboxIndex(null);
+      } else if (e.key === 'ArrowRight' && imageUrls.length > 1) {
+        setLightboxIndex((idx) => (idx + 1) % imageUrls.length);
+      } else if (e.key === 'ArrowLeft' && imageUrls.length > 1) {
+        setLightboxIndex((idx) => (idx - 1 + imageUrls.length) % imageUrls.length);
+      }
+    }
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [lightboxIndex, imageUrls.length]);
 
   async function resolveCommentAuthors(items) {
     const missingIds = Array.from(
@@ -214,11 +240,22 @@ export function PostCard({ post, author, userMap = {}, onUpdated, onDeleted }) {
     return userMap[uid] || commentAuthors[uid] || null;
   }
 
+  function openImageLightbox(url) {
+    const idx = imageUrls.indexOf(url);
+    if (idx >= 0) {
+      setLightboxIndex(idx);
+    }
+  }
+
   return (
     <article className="card post-card">
       <div className="post-card-header">
         <Link to={profilePath} className="post-author-link">
-          <div className="post-avatar">{initial}</div>
+          <UserAvatar
+            name={displayName}
+            avatarMediaId={author?.avatarMediaId}
+            size="md"
+          />
           <div className="post-author-meta">
             <div className="post-author-name">{displayName}</div>
             <div className="post-author-sub">
@@ -314,6 +351,44 @@ export function PostCard({ post, author, userMap = {}, onUpdated, onDeleted }) {
         <p className="post-content">{post.content}</p>
       )}
 
+      {visibleMedia.length > 0 && (
+        <div className={'post-media-grid media-count-' + visibleMedia.length}>
+          {visibleMedia.map((url, idx) => {
+            const isVideo = mediaService.isVideoUrl(url);
+            const showExtraOverlay = idx === 3 && extraMediaCount > 0;
+            return (
+              <div key={url + '-' + idx} className="post-media-cell">
+                {isVideo ? (
+                  <video
+                    className="post-media-video"
+                    src={url}
+                    controls
+                    preload="metadata"
+                  />
+                ) : (
+                  <button
+                    type="button"
+                    className="post-media-img-btn"
+                    onClick={() => openImageLightbox(url)}
+                    aria-label={'Xem ảnh ' + (idx + 1)}
+                  >
+                    <img
+                      className="post-media-img"
+                      src={url}
+                      alt={'Ảnh bài viết ' + (idx + 1)}
+                      loading="lazy"
+                    />
+                    {showExtraOverlay && (
+                      <span className="post-media-more-overlay">+{extraMediaCount}</span>
+                    )}
+                  </button>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+
       <div className="post-actions-bar">
         <button
           type="button"
@@ -373,7 +448,11 @@ export function PostCard({ post, author, userMap = {}, onUpdated, onDeleted }) {
                 const cPath = '/users/' + encodeURIComponent(ca?.username || c.authorId);
                 return (
                   <li key={c.id} className="post-comment-item">
-                    <div className="post-comment-avatar">{(cName[0] || '?').toUpperCase()}</div>
+                    <UserAvatar
+                      name={cName}
+                      avatarMediaId={ca?.avatarMediaId}
+                      size="sm"
+                    />
                     <div className="post-comment-body">
                       <div className="post-comment-head">
                         <Link to={cPath} className="post-comment-author">
@@ -413,6 +492,65 @@ export function PostCard({ post, author, userMap = {}, onUpdated, onDeleted }) {
             >
               {commentsLoading ? 'Đang tải...' : 'Xem thêm bình luận'}
             </button>
+          )}
+        </div>
+      )}
+
+      {lightboxIndex !== null && imageUrls[lightboxIndex] && (
+        <div
+          className="media-lightbox"
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setLightboxIndex(null)}
+        >
+          <button
+            type="button"
+            className="media-lightbox-close"
+            aria-label="Đóng"
+            onClick={() => setLightboxIndex(null)}
+          >
+            <X size={24} />
+          </button>
+
+          {imageUrls.length > 1 && (
+            <button
+              type="button"
+              className="media-lightbox-nav media-lightbox-prev"
+              aria-label="Ảnh trước"
+              onClick={(e) => {
+                e.stopPropagation();
+                setLightboxIndex((idx) => (idx - 1 + imageUrls.length) % imageUrls.length);
+              }}
+            >
+              <ChevronLeft size={28} />
+            </button>
+          )}
+
+          <img
+            src={imageUrls[lightboxIndex]}
+            alt={'Ảnh phóng to ' + (lightboxIndex + 1)}
+            className="media-lightbox-img"
+            onClick={(e) => e.stopPropagation()}
+          />
+
+          {imageUrls.length > 1 && (
+            <button
+              type="button"
+              className="media-lightbox-nav media-lightbox-next"
+              aria-label="Ảnh sau"
+              onClick={(e) => {
+                e.stopPropagation();
+                setLightboxIndex((idx) => (idx + 1) % imageUrls.length);
+              }}
+            >
+              <ChevronRight size={28} />
+            </button>
+          )}
+
+          {imageUrls.length > 1 && (
+            <div className="media-lightbox-counter">
+              {lightboxIndex + 1} / {imageUrls.length}
+            </div>
           )}
         </div>
       )}

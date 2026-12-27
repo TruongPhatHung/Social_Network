@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   AlertCircle,
   Ban,
   Calendar,
+  Camera,
   Check,
   CheckCircle2,
   Clock,
@@ -25,10 +26,12 @@ import {
 import { userService } from '../services/userService';
 import { socialService } from '../services/socialService';
 import { contentService } from '../services/contentService';
+import { mediaService } from '../services/mediaService';
 import { ApiClientError } from '../services/apiClient';
 import { useAuthStore } from '../stores/authStore';
 import { PostComposer } from '../components/PostComposer';
 import { PostCard } from '../components/PostCard';
+import { UserAvatar } from '../components/UserAvatar';
 import './ProfilePage.css';
 
 export function ProfilePage() {
@@ -50,6 +53,12 @@ export function ProfilePage() {
   const [actionMessage, setActionMessage] = useState(null);
   const [success, setSuccess] = useState(null);
 
+  const [uploadingAvatar, setUploadingAvatar] = useState(false);
+  const [uploadingCover, setUploadingCover] = useState(false);
+  const [coverImgFailed, setCoverImgFailed] = useState(false);
+  const avatarInputRef = useRef(null);
+  const coverInputRef = useRef(null);
+
   const [ownTab, setOwnTab] = useState('posts');
 
   // Timeline posts state
@@ -69,6 +78,11 @@ export function ProfilePage() {
   const [lookupValue, setLookupValue] = useState('');
 
   const effectiveOwnProfile = isOwnProfile || (profile && profile.userId === accountId);
+  const coverUrl = profile?.coverMediaId ? mediaService.getMediaUrlById(profile.coverMediaId) : null;
+
+  useEffect(() => {
+    setCoverImgFailed(false);
+  }, [profile?.coverMediaId]);
 
   const loadUserPosts = useCallback(async (targetUserId, page = 0, append = false) => {
     if (append) {
@@ -151,6 +165,48 @@ export function ProfilePage() {
     };
   }, [loadProfileAndSocial]);
 
+  async function handleProfileMediaChange(field, e) {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !profile) return;
+
+    if (!file.type.startsWith('image/')) {
+      setError('Vui lòng chọn tệp hình ảnh (JPG, PNG, WEBP, GIF).');
+      return;
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      setError('Ảnh đại diện/ảnh bìa không được vượt quá 10MB.');
+      return;
+    }
+
+    const isAvatar = field === 'avatarMediaId';
+    if (isAvatar) setUploadingAvatar(true);
+    else setUploadingCover(true);
+    setError(null);
+    setActionMessage(null);
+
+    try {
+      const uploaded = await mediaService.uploadFile(file);
+      const payload = { [field]: uploaded.id };
+      if (profile.displayName) {
+        payload.displayName = profile.displayName;
+      }
+      const updated = await userService.updateMyProfile(payload);
+      setProfile(updated);
+      setStoreProfile(updated);
+      setActionMessage(isAvatar ? 'Đã cập nhật ảnh đại diện.' : 'Đã cập nhật ảnh bìa.');
+    } catch (err) {
+      setError(
+        err instanceof ApiClientError
+          ? err.message
+          : 'Không thể tải lên hình ảnh. Vui lòng thử lại.'
+      );
+    } finally {
+      if (isAvatar) setUploadingAvatar(false);
+      else setUploadingCover(false);
+    }
+  }
+
   async function runSocialAction(actionFn, doneMessage) {
     if (!profile) return;
     setActionLoading(true);
@@ -213,7 +269,8 @@ export function ProfilePage() {
     ? {
         userId: profile.userId,
         username: profile.username,
-        displayName: profile.displayName
+        displayName: profile.displayName,
+        avatarMediaId: profile.avatarMediaId || null
       }
     : null;
   const profileUserMap = authorSummary ? { [authorSummary.userId]: authorSummary } : {};
@@ -268,233 +325,317 @@ export function ProfilePage() {
 
       {!loading && profile && (
         <>
-          <div className="card">
-            <div className="profile-header-row">
-              <div>
-                <h2 className="profile-name">{profile.displayName}</h2>
-                <div className="profile-handle-row">
-                  <span className="page-subtitle">@{profile.username}</span>
-                  {relationship?.followedBy && (
-                    <span className="profile-chip">Đang theo dõi bạn</span>
-                  )}
-                  {relationship?.friend && (
-                    <span className="profile-chip profile-chip-friend">Bạn bè</span>
-                  )}
-                </div>
-              </div>
-              <span className={'badge ' + (profile.profileVisibility === 'PUBLIC' ? 'badge-public' : 'badge-private')}>
-                {profile.profileVisibility === 'PUBLIC' ? <Globe size={14} /> : <Lock size={14} />}
-                <span>{profile.profileVisibility}</span>
-              </span>
-            </div>
+          <div className="card profile-hero-card">
+            <div className="profile-cover-wrap">
+              {coverUrl && !coverImgFailed ? (
+                <img
+                  src={coverUrl}
+                  alt="Ảnh bìa"
+                  className="profile-cover-img"
+                  onError={() => setCoverImgFailed(true)}
+                />
+              ) : (
+                <div className="profile-cover-placeholder" />
+              )}
 
-            {stats && (
-              <div className="profile-stats-row">
-                <div className="profile-stat-item">
-                  <strong>{stats.friendsCount}</strong>
-                  <span>Bạn bè</span>
-                </div>
-                <div className="profile-stat-item">
-                  <strong>{stats.followersCount}</strong>
-                  <span>Người theo dõi</span>
-                </div>
-                <div className="profile-stat-item">
-                  <strong>{stats.followingCount}</strong>
-                  <span>Đang theo dõi</span>
-                </div>
-                {effectiveOwnProfile && (
-                  <Link to="/friends" className="profile-manage-link">
-                    <Users size={15} />
-                    <span>Quản lý kết nối</span>
-                  </Link>
-                )}
-              </div>
-            )}
-
-            {!effectiveOwnProfile && relationship && (
-              <div className="profile-social-actions">
-                {relationship.blockedByMe ? (
+              {effectiveOwnProfile && (
+                <>
+                  <input
+                    ref={coverInputRef}
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp,image/gif"
+                    hidden
+                    onChange={(e) => handleProfileMediaChange('coverMediaId', e)}
+                  />
                   <button
                     type="button"
-                    className="btn btn-secondary"
-                    disabled={actionLoading}
-                    onClick={() =>
-                      runSocialAction(
-                        () => socialService.unblock(profile.userId),
-                        'Đã bỏ chặn người dùng.'
-                      )
-                    }
+                    className="profile-cover-upload-btn"
+                    disabled={uploadingCover}
+                    onClick={() => coverInputRef.current?.click()}
                   >
-                    {actionLoading ? <Loader2 size={16} className="spin" /> : <Ban size={16} />}
-                    <span>Bỏ chặn</span>
+                    {uploadingCover ? <Loader2 size={15} className="spin" /> : <Camera size={15} />}
+                    <span>{uploadingCover ? 'Đang tải...' : 'Đổi ảnh bìa'}</span>
                   </button>
-                ) : (
-                  <>
-                    {relationship.friend ? (
-                      <button
-                        type="button"
-                        className="btn btn-secondary"
-                        disabled={actionLoading}
-                        onClick={() =>
-                          runSocialAction(
-                            () => socialService.unfriend(profile.userId),
-                            'Đã hủy kết bạn.'
-                          )
-                        }
-                      >
-                        <UserMinus size={16} />
-                        <span>Hủy kết bạn</span>
-                      </button>
-                    ) : relationship.pendingIncomingRequestId ? (
+                </>
+              )}
+            </div>
+
+            <div className="profile-hero-body">
+              <div className="profile-header-row">
+                <div className="profile-identity-left">
+                  <div className="profile-avatar-wrap">
+                    <UserAvatar
+                      name={profile.displayName}
+                      avatarMediaId={profile.avatarMediaId}
+                      size="xl"
+                    />
+                    {effectiveOwnProfile && (
                       <>
+                        <input
+                          ref={avatarInputRef}
+                          type="file"
+                          accept="image/jpeg,image/png,image/webp,image/gif"
+                          hidden
+                          onChange={(e) => handleProfileMediaChange('avatarMediaId', e)}
+                        />
                         <button
                           type="button"
-                          className="btn btn-primary"
-                          disabled={actionLoading}
-                          onClick={() =>
-                            runSocialAction(
-                              () => socialService.acceptFriendRequest(relationship.pendingIncomingRequestId),
-                              'Đã chấp nhận lời mời kết bạn.'
-                            )
-                          }
+                          className="profile-avatar-upload-btn"
+                          title="Đổi ảnh đại diện"
+                          disabled={uploadingAvatar}
+                          onClick={() => avatarInputRef.current?.click()}
                         >
-                          <Check size={16} />
-                          <span>Chấp nhận kết bạn</span>
+                          {uploadingAvatar ? (
+                            <Loader2 size={15} className="spin" />
+                          ) : (
+                            <Camera size={15} />
+                          )}
                         </button>
+                      </>
+                    )}
+                  </div>
+
+                  <div>
+                    <h2 className="profile-name">{profile.displayName}</h2>
+                    <div className="profile-handle-row">
+                      <span className="page-subtitle">@{profile.username}</span>
+                      {relationship?.followedBy && (
+                        <span className="profile-chip">Đang theo dõi bạn</span>
+                      )}
+                      {relationship?.friend && (
+                        <span className="profile-chip profile-chip-friend">Bạn bè</span>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                <span
+                  className={
+                    'badge ' + (profile.profileVisibility === 'PUBLIC' ? 'badge-public' : 'badge-private')
+                  }
+                >
+                  {profile.profileVisibility === 'PUBLIC' ? <Globe size={14} /> : <Lock size={14} />}
+                  <span>{profile.profileVisibility}</span>
+                </span>
+              </div>
+
+              {stats && (
+                <div className="profile-stats-row">
+                  <div className="profile-stat-item">
+                    <strong>{stats.friendsCount}</strong>
+                    <span>Bạn bè</span>
+                  </div>
+                  <div className="profile-stat-item">
+                    <strong>{stats.followersCount}</strong>
+                    <span>Người theo dõi</span>
+                  </div>
+                  <div className="profile-stat-item">
+                    <strong>{stats.followingCount}</strong>
+                    <span>Đang theo dõi</span>
+                  </div>
+                  {effectiveOwnProfile && (
+                    <Link to="/friends" className="profile-manage-link">
+                      <Users size={15} />
+                      <span>Quản lý kết nối</span>
+                    </Link>
+                  )}
+                </div>
+              )}
+
+              {!effectiveOwnProfile && relationship && (
+                <div className="profile-social-actions">
+                  {relationship.blockedByMe ? (
+                    <button
+                      type="button"
+                      className="btn btn-secondary"
+                      disabled={actionLoading}
+                      onClick={() =>
+                        runSocialAction(
+                          () => socialService.unblock(profile.userId),
+                          'Đã bỏ chặn người dùng.'
+                        )
+                      }
+                    >
+                      {actionLoading ? <Loader2 size={16} className="spin" /> : <Ban size={16} />}
+                      <span>Bỏ chặn</span>
+                    </button>
+                  ) : (
+                    <>
+                      {relationship.friend ? (
                         <button
                           type="button"
                           className="btn btn-secondary"
                           disabled={actionLoading}
                           onClick={() =>
                             runSocialAction(
-                              () => socialService.rejectFriendRequest(relationship.pendingIncomingRequestId),
-                              'Đã từ chối lời mời kết bạn.'
+                              () => socialService.unfriend(profile.userId),
+                              'Đã hủy kết bạn.'
                             )
                           }
                         >
-                          <X size={16} />
-                          <span>Từ chối</span>
+                          <UserMinus size={16} />
+                          <span>Hủy kết bạn</span>
                         </button>
-                      </>
-                    ) : relationship.pendingOutgoingRequestId ? (
-                      <button
-                        type="button"
-                        className="btn btn-secondary"
-                        disabled={actionLoading}
-                        onClick={() =>
-                          runSocialAction(
-                            () => socialService.cancelFriendRequest(relationship.pendingOutgoingRequestId),
-                            'Đã hủy lời mời kết bạn.'
-                          )
-                        }
-                      >
-                        <Clock size={16} />
-                        <span>Hủy lời mời</span>
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        className="btn btn-primary"
-                        disabled={actionLoading}
-                        onClick={() =>
-                          runSocialAction(
-                            () => socialService.sendFriendRequest(profile.userId),
-                            'Đã gửi lời mời kết bạn.'
-                          )
-                        }
-                      >
-                        <UserPlus size={16} />
-                        <span>Kết bạn</span>
-                      </button>
-                    )}
+                      ) : relationship.pendingIncomingRequestId ? (
+                        <>
+                          <button
+                            type="button"
+                            className="btn btn-primary"
+                            disabled={actionLoading}
+                            onClick={() =>
+                              runSocialAction(
+                                () =>
+                                  socialService.acceptFriendRequest(
+                                    relationship.pendingIncomingRequestId
+                                  ),
+                                'Đã chấp nhận lời mời kết bạn.'
+                              )
+                            }
+                          >
+                            <Check size={16} />
+                            <span>Chấp nhận kết bạn</span>
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-secondary"
+                            disabled={actionLoading}
+                            onClick={() =>
+                              runSocialAction(
+                                () =>
+                                  socialService.rejectFriendRequest(
+                                    relationship.pendingIncomingRequestId
+                                  ),
+                                'Đã từ chối lời mời kết bạn.'
+                              )
+                            }
+                          >
+                            <X size={16} />
+                            <span>Từ chối</span>
+                          </button>
+                        </>
+                      ) : relationship.pendingOutgoingRequestId ? (
+                        <button
+                          type="button"
+                          className="btn btn-secondary"
+                          disabled={actionLoading}
+                          onClick={() =>
+                            runSocialAction(
+                              () =>
+                                socialService.cancelFriendRequest(
+                                  relationship.pendingOutgoingRequestId
+                                ),
+                              'Đã hủy lời mời kết bạn.'
+                            )
+                          }
+                        >
+                          <Clock size={16} />
+                          <span>Hủy lời mời</span>
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          className="btn btn-primary"
+                          disabled={actionLoading}
+                          onClick={() =>
+                            runSocialAction(
+                              () => socialService.sendFriendRequest(profile.userId),
+                              'Đã gửi lời mời kết bạn.'
+                            )
+                          }
+                        >
+                          <UserPlus size={16} />
+                          <span>Kết bạn</span>
+                        </button>
+                      )}
 
-                    {relationship.following ? (
+                      {relationship.following ? (
+                        <button
+                          type="button"
+                          className="btn btn-secondary"
+                          disabled={actionLoading}
+                          onClick={() =>
+                            runSocialAction(
+                              () => socialService.unfollow(profile.userId),
+                              'Đã bỏ theo dõi.'
+                            )
+                          }
+                        >
+                          <UserCheck size={16} />
+                          <span>Đang theo dõi</span>
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          className="btn btn-secondary"
+                          disabled={actionLoading}
+                          onClick={() =>
+                            runSocialAction(
+                              () => socialService.follow(profile.userId),
+                              'Đã theo dõi người dùng này.'
+                            )
+                          }
+                        >
+                          <UserPlus size={16} />
+                          <span>Theo dõi</span>
+                        </button>
+                      )}
+
                       <button
                         type="button"
-                        className="btn btn-secondary"
+                        className="btn btn-danger-outline"
                         disabled={actionLoading}
-                        onClick={() =>
-                          runSocialAction(
-                            () => socialService.unfollow(profile.userId),
-                            'Đã bỏ theo dõi.'
-                          )
-                        }
+                        onClick={handleBlock}
                       >
-                        <UserCheck size={16} />
-                        <span>Đang theo dõi</span>
+                        <Ban size={16} />
+                        <span>Chặn</span>
                       </button>
-                    ) : (
-                      <button
-                        type="button"
-                        className="btn btn-secondary"
-                        disabled={actionLoading}
-                        onClick={() =>
-                          runSocialAction(
-                            () => socialService.follow(profile.userId),
-                            'Đã theo dõi người dùng này.'
-                          )
-                        }
-                      >
-                        <UserPlus size={16} />
-                        <span>Theo dõi</span>
-                      </button>
-                    )}
-
-                    <button
-                      type="button"
-                      className="btn btn-danger-outline"
-                      disabled={actionLoading}
-                      onClick={handleBlock}
-                    >
-                      <Ban size={16} />
-                      <span>Chặn</span>
-                    </button>
-                  </>
-                )}
-              </div>
-            )}
-
-            {relationship?.blockedByMe ? (
-              <div className="alert alert-warning profile-restricted-alert">
-                <Ban size={18} />
-                <span>
-                  Bạn đang chặn <strong>@{profile.username}</strong>. Bấm <strong>Bỏ chặn</strong> nếu muốn xem lại hồ sơ và tương tác.
-                </span>
-              </div>
-            ) : profile.restrictedView ? (
-              <div className="alert alert-warning profile-restricted-alert">
-                <Lock size={18} />
-                <span>
-                  Hồ sơ này đang ở chế độ hạn chế (<strong>{profile.profileVisibility}</strong>). Thông tin tiểu sử, ngày sinh, địa điểm và website đã được ẩn bởi backend.
-                </span>
-              </div>
-            ) : (
-              <>
-                {profile.bio && <p className="profile-bio">{profile.bio}</p>}
-                <div className="profile-meta-list">
-                  {profile.location && (
-                    <span className="profile-meta-item">
-                      <MapPin size={16} />
-                      {profile.location}
-                    </span>
-                  )}
-                  {profile.dateOfBirth && (
-                    <span className="profile-meta-item">
-                      <Calendar size={16} />
-                      {profile.dateOfBirth}
-                    </span>
-                  )}
-                  {profile.website && (
-                    <span className="profile-meta-item">
-                      <LinkIcon size={16} />
-                      <a href={profile.website} target="_blank" rel="noreferrer">
-                        {profile.website}
-                      </a>
-                    </span>
+                    </>
                   )}
                 </div>
-              </>
-            )}
+              )}
+
+              {relationship?.blockedByMe ? (
+                <div className="alert alert-warning profile-restricted-alert">
+                  <Ban size={18} />
+                  <span>
+                    Bạn đang chặn <strong>@{profile.username}</strong>. Bấm <strong>Bỏ chặn</strong> nếu muốn xem lại hồ sơ và tương tác.
+                  </span>
+                </div>
+              ) : profile.restrictedView ? (
+                <div className="alert alert-warning profile-restricted-alert">
+                  <Lock size={18} />
+                  <span>
+                    Hồ sơ này đang ở chế độ hạn chế (<strong>{profile.profileVisibility}</strong>). Thông tin tiểu sử, ngày sinh, địa điểm và website đã được ẩn bởi backend.
+                  </span>
+                </div>
+              ) : (
+                <>
+                  {profile.bio && <p className="profile-bio">{profile.bio}</p>}
+                  <div className="profile-meta-list">
+                    {profile.location && (
+                      <span className="profile-meta-item">
+                        <MapPin size={16} />
+                        {profile.location}
+                      </span>
+                    )}
+                    {profile.dateOfBirth && (
+                      <span className="profile-meta-item">
+                        <Calendar size={16} />
+                        {profile.dateOfBirth}
+                      </span>
+                    )}
+                    {profile.website && (
+                      <span className="profile-meta-item">
+                        <LinkIcon size={16} />
+                        <a href={profile.website} target="_blank" rel="noreferrer">
+                          {profile.website}
+                        </a>
+                      </span>
+                    )}
+                  </div>
+                </>
+              )}
+            </div>
           </div>
 
           {effectiveOwnProfile && (

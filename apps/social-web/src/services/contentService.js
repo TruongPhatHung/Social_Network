@@ -1,10 +1,14 @@
 import { apiRequest } from './apiClient';
 
 export const contentService = {
-  createPost(content, visibility = 'PUBLIC') {
+  createPost(content, visibility = 'PUBLIC', mediaUrls = []) {
+    const payload = { content, visibility };
+    if (Array.isArray(mediaUrls) && mediaUrls.length > 0) {
+      payload.mediaUrls = mediaUrls;
+    }
     return apiRequest('/api/v1/posts', {
       method: 'POST',
-      body: JSON.stringify({ content, visibility })
+      body: JSON.stringify(payload)
     });
   },
 

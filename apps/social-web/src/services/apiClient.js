@@ -1,6 +1,6 @@
 import { useAuthStore } from '../stores/authStore';
 
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080';
+export const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080';
 
 export class ApiClientError extends Error {
   constructor(err) {
@@ -48,8 +48,9 @@ async function tryRefreshToken() {
 export async function apiRequest(path, options = {}, retryAfterRefresh = true) {
   const { auth = true, headers, ...rest } = options;
   const reqHeaders = new Headers(headers);
+  const isFormData = typeof FormData !== 'undefined' && rest.body instanceof FormData;
 
-  if (!reqHeaders.has('Content-Type') && rest.body) {
+  if (!reqHeaders.has('Content-Type') && rest.body && !isFormData) {
     reqHeaders.set('Content-Type', 'application/json');
   }
 

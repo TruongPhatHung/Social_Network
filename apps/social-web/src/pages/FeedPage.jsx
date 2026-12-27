@@ -68,13 +68,15 @@ export function FeedPage() {
 
   function handlePostCreated(created) {
     setPosts((prev) => [created, ...prev]);
-    if (accountId && !userMap[accountId]) {
+    if (accountId) {
       setUserMap((prev) => ({
         ...prev,
         [accountId]: {
+          ...(prev[accountId] || {}),
           userId: accountId,
-          username: myProfile?.username || username,
-          displayName: myProfile?.displayName || username
+          username: myProfile?.username || prev[accountId]?.username || username,
+          displayName: myProfile?.displayName || prev[accountId]?.displayName || username,
+          avatarMediaId: myProfile?.avatarMediaId || prev[accountId]?.avatarMediaId || null
         }
       }));
     }
