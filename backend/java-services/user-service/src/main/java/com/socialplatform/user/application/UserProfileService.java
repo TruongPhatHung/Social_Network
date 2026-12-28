@@ -6,6 +6,7 @@ import com.socialplatform.user.domain.UserProfile;
 import com.socialplatform.user.domain.VisibilityLevel;
 import com.socialplatform.user.infrastructure.PrivacySettingRepository;
 import com.socialplatform.user.infrastructure.RelationshipStatus;
+import com.socialplatform.user.infrastructure.SocialGraphSnapshot;
 import com.socialplatform.user.infrastructure.SocialServiceClient;
 import com.socialplatform.user.infrastructure.UserProfileRepository;
 import com.socialplatform.user.security.AuthenticatedUser;
@@ -13,11 +14,19 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 @Service
 public class UserProfileService {
+
+    private static final UUID EMPTY_SENTINEL = new UUID(0L, 0L);
 
     private final UserProfileRepository profileRepository;
     private final PrivacySettingRepository privacyRepository;
@@ -96,12 +105,10 @@ public class UserProfileService {
 
         RelationshipStatus rel = socialServiceClient.getRelationship(viewer.userId(), targetUserId);
 
-        // Neu chu ho so da chan nguoi xem -> an hoan toan ho so
         if (rel.blockedMe()) {
             throw new ApiException(HttpStatus.NOT_FOUND, "PROFILE_NOT_FOUND", "Khong tim thay ho so nguoi dung");
         }
 
-        // Neu nguoi xem da chan chu ho so hoac khong du quyen xem -> tra ve che do thu gon
         if (rel.blockedByMe() || !canView(privacy.getProfileVisibility(), rel)) {
             return new UserProfileResponse(
                     profile.getUserId(),
@@ -156,16 +163,100 @@ public class UserProfileService {
                 .toList();
     }
 
+    @Transactional(readOnly = true)
+    public UserSearchPageResponse searchUsers(AuthenticatedUser viewer, String rawQuery, int page, int size) {
+        int safePage = Math.max(page, 0);
+        int safeSize = Math.min(Math.max(size, 1), 30);
+        String query = rawQuery != null ? rawQuery.trim() : "";
+
+        if (query.isEmpty()) {
+            return new UserSearchPageResponse(List.of(), safePage, safeSize, false);
+        }
+        if (query.length() > 100) {
+            query = query.substring(0, 100);
+        }
+
+        SocialGraphSnapshot snapshot = socialServiceClient.getGraphSnapshot(viewer.userId());
+        List<UUID> blockedIds = nonEmptyOrSentinel(snapshot.blockedIds());
+        Set<UUID> friendSet = snapshot.friendIds() != null ? new HashSet<>(snapshot.friendIds()) : Set.of();
+        Set<UUID> followingSet = snapshot.followingIds() != null ? new HashSet<>(snapshot.followingIds()) : Set.of();
+
+        String escaped = escapeLike(query);
+        String prefixPattern = escaped + "%";
+        String containsPattern = "%" + escaped + "%";
+
+        int offset = safePage * safeSize;
+        List<UserProfile> rows = profileRepository.searchProfiles(
+                query,
+                prefixPattern,
+                containsPattern,
+                viewer.userId(),
+                blockedIds,
+                safeSize + 1,
+                offset
+        );
+
+        boolean hasNext = rows.size() > safeSize;
+        List<UserProfile> pageRows = hasNext ? rows.subList(0, safeSize) : rows;
+
+        List<UUID> ids = pageRows.stream().map(UserProfile::getUserId).toList();
+        Map<UUID, PrivacySetting> privacyMap = new HashMap<>();
+        if (!ids.isEmpty()) {
+            for (PrivacySetting ps : privacyRepository.findAllById(ids)) {
+                privacyMap.put(ps.getUserId(), ps);
+            }
+        }
+
+        List<UserSearchItemResponse> items = pageRows.stream().map(profile -> {
+            UUID uid = profile.getUserId();
+            boolean isSelf = uid.equals(viewer.userId());
+            boolean isFriend = friendSet.contains(uid);
+            boolean isFollowing = followingSet.contains(uid);
+            PrivacySetting ps = privacyMap.get(uid);
+            VisibilityLevel vis = ps != null ? ps.getProfileVisibility() : VisibilityLevel.PUBLIC;
+            boolean canSeeBio = isSelf || canViewByFlags(vis, isFriend, isFollowing);
+
+            return new UserSearchItemResponse(
+                    uid,
+                    profile.getUsername(),
+                    profile.getDisplayName(),
+                    profile.getAvatarMediaId(),
+                    canSeeBio ? profile.getBio() : null,
+                    isFriend,
+                    isFollowing
+            );
+        }).toList();
+
+        return new UserSearchPageResponse(items, safePage, safeSize, hasNext);
+    }
+
     private boolean canView(VisibilityLevel level, RelationshipStatus rel) {
+        return canViewByFlags(level, rel.friend(), rel.following());
+    }
+
+    private boolean canViewByFlags(VisibilityLevel level, boolean isFriend, boolean isFollowing) {
         if (level == null || level == VisibilityLevel.PUBLIC) {
             return true;
         }
         return switch (level) {
             case PUBLIC -> true;
-            case FRIENDS -> rel.friend();
-            case FOLLOWERS -> rel.following() || rel.friend();
+            case FRIENDS -> isFriend;
+            case FOLLOWERS -> isFollowing || isFriend;
             case PRIVATE -> false;
         };
+    }
+
+    private String escapeLike(String raw) {
+        return raw.replace("!", "!!")
+                .replace("%", "!%")
+                .replace("_", "!_");
+    }
+
+    private List<UUID> nonEmptyOrSentinel(Collection<UUID> ids) {
+        if (ids == null || ids.isEmpty()) {
+            return List.of(EMPTY_SENTINEL);
+        }
+        return new ArrayList<>(ids);
     }
 
     private UserProfile resolveProfile(String identifier) {

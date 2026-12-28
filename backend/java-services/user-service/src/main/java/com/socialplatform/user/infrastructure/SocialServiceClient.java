@@ -50,4 +50,19 @@ public class SocialServiceClient {
             return RelationshipStatus.empty(viewerId, targetId);
         }
     }
+
+    public SocialGraphSnapshot getGraphSnapshot(UUID userId) {
+        try {
+            SocialGraphSnapshot response = restClient.get()
+                    .uri("/internal/v1/social/graph/{userId}", userId)
+                    .header("X-Internal-Key", internalApiKey)
+                    .retrieve()
+                    .body(SocialGraphSnapshot.class);
+            return response != null ? response : SocialGraphSnapshot.empty(userId);
+        } catch (Exception ex) {
+            log.warn("Khong the goi social-service lay graph snapshot cho {}: {}",
+                    userId, ex.getMessage());
+            return SocialGraphSnapshot.empty(userId);
+        }
+    }
 }

@@ -8,13 +8,25 @@ import { PostComposer } from '../components/PostComposer';
 import { PostCard } from '../components/PostCard';
 import './FeedPage.css';
 
+function mergeUniquePosts(prev, incoming) {
+  const seen = new Set(prev.map((p) => p.id));
+  const merged = [...prev];
+  for (const item of incoming) {
+    if (!seen.has(item.id)) {
+      seen.add(item.id);
+      merged.push(item);
+    }
+  }
+  return merged;
+}
+
 export function FeedPage() {
   const { accountId, username, profile: myProfile } = useAuthStore();
 
   const [scope, setScope] = useState('following');
   const [posts, setPosts] = useState([]);
   const [userMap, setUserMap] = useState({});
-  const [page, setPage] = useState(0);
+  const [nextCursor, setNextCursor] = useState(null);
   const [hasNext, setHasNext] = useState(false);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -37,7 +49,7 @@ export function FeedPage() {
   }, []);
 
   const loadFeed = useCallback(
-    async (targetScope, targetPage = 0, append = false) => {
+    async (targetScope, cursor = null, append = false) => {
       if (append) {
         setLoadingMore(true);
       } else {
@@ -46,11 +58,11 @@ export function FeedPage() {
       setError(null);
 
       try {
-        const res = await contentService.getFeed(targetScope, targetPage, 10);
+        const res = await contentService.getFeed(targetScope, cursor, 10);
         const items = res.items || [];
-        setPosts((prev) => (append ? [...prev, ...items] : items));
-        setPage(res.page || 0);
-        setHasNext(Boolean(res.hasNext));
+        setPosts((prev) => (append ? mergeUniquePosts(prev, items) : items));
+        setNextCursor(res.nextCursor || null);
+        setHasNext(Boolean(res.hasNext && res.nextCursor));
         await hydrateAuthors(items);
       } catch (err) {
         setError(err instanceof ApiClientError ? err.message : 'Không thể tải bảng tin.');
@@ -63,11 +75,13 @@ export function FeedPage() {
   );
 
   useEffect(() => {
-    loadFeed(scope, 0, false);
+    setNextCursor(null);
+    setHasNext(false);
+    loadFeed(scope, null, false);
   }, [scope, loadFeed]);
 
   function handlePostCreated(created) {
-    setPosts((prev) => [created, ...prev]);
+    setPosts((prev) => [created, ...prev.filter((p) => p.id !== created.id)]);
     if (accountId) {
       setUserMap((prev) => ({
         ...prev,
@@ -104,7 +118,7 @@ export function FeedPage() {
           type="button"
           className="btn btn-secondary"
           disabled={loading}
-          onClick={() => loadFeed(scope, 0, false)}
+          onClick={() => loadFeed(scope, null, false)}
         >
           <RefreshCw size={16} className={loading ? 'spin' : ''} />
           <span>Làm mới</span>
@@ -170,13 +184,13 @@ export function FeedPage() {
             />
           ))}
 
-          {hasNext && (
+          {hasNext && nextCursor && (
             <div className="feed-load-more-wrap">
               <button
                 type="button"
                 className="btn btn-secondary"
                 disabled={loadingMore}
-                onClick={() => loadFeed(scope, page + 1, true)}
+                onClick={() => loadFeed(scope, nextCursor, true)}
               >
                 {loadingMore ? <Loader2 size={16} className="spin" /> : null}
                 <span>{loadingMore ? 'Đang tải thêm...' : 'Tải thêm bài viết'}</span>

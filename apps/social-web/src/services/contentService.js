@@ -31,10 +31,27 @@ export const contentService = {
     );
   },
 
-  getFeed(scope = 'following', page = 0, size = 10) {
-    return apiRequest(
-      '/api/v1/feed?scope=' + encodeURIComponent(scope) + '&page=' + page + '&size=' + size
-    );
+  getFeed(scope = 'following', cursor = null, size = 10) {
+    const params = new URLSearchParams({
+      scope,
+      size: String(size)
+    });
+    if (cursor) {
+      params.set('cursor', cursor);
+    }
+    return apiRequest('/api/v1/feed?' + params.toString());
+  },
+
+  searchPosts(query, scope = 'all', cursor = null, size = 10) {
+    const params = new URLSearchParams({
+      q: query || '',
+      scope,
+      size: String(size)
+    });
+    if (cursor) {
+      params.set('cursor', cursor);
+    }
+    return apiRequest('/api/v1/posts/search?' + params.toString());
   },
 
   likePost(postId) {

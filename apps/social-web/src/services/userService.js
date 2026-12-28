@@ -35,5 +35,14 @@ export const userService = {
       method: 'POST',
       body: JSON.stringify({ userIds })
     });
+  },
+
+  searchUsers(query, page = 0, size = 10) {
+    const params = new URLSearchParams({
+      q: query || '',
+      page: String(page),
+      size: String(size)
+    });
+    return apiRequest('/api/v1/users/search?' + params.toString());
   }
 };

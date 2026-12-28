@@ -24,8 +24,9 @@ public class FeedController {
     public PagedResponse<PostResponse> getFeed(
             @AuthenticationPrincipal AuthenticatedUser me,
             @RequestParam(defaultValue = "following") String scope,
+            @RequestParam(required = false) String cursor,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "10") int size) {
-        return contentService.getFeed(me.accountId(), scope, page, size);
+        return contentService.getFeed(me.accountId(), scope, cursor, page, size);
     }
 }

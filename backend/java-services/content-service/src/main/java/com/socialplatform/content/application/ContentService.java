@@ -35,7 +35,6 @@ import java.util.UUID;
 @Service
 public class ContentService {
 
-    // Sentinel UUID de tranh loi SQL "IN ()" cua PostgreSQL khi tap ID rong
     private static final UUID EMPTY_SENTINEL = new UUID(0L, 0L);
 
     private static final Set<PostVisibility> FRIEND_FEED_VISIBILITIES =
@@ -147,29 +146,93 @@ public class ContentService {
 
     @Transactional(readOnly = true)
     public PagedResponse<PostResponse> getFeed(UUID me, String scope, int page, int size) {
-        Pageable pageable = buildPageable(page, size);
-        SocialGraphSnapshot snapshot = socialServiceClient.getGraphSnapshot(me);
+        return getFeed(me, scope, null, page, size);
+    }
 
+    @Transactional(readOnly = true)
+    public PagedResponse<PostResponse> getFeed(UUID me, String scope, String cursor, int page, int size) {
+        int safeSize = Math.min(Math.max(size, 1), 50);
+        SocialGraphSnapshot snapshot = socialServiceClient.getGraphSnapshot(me);
         List<UUID> blockedIds = nonEmptyOrSentinel(snapshot.blockedIds());
 
-        if ("discover".equalsIgnoreCase(scope)) {
-            Page<Post> discoverPage = postRepository.findDiscoverFeed(
-                    PostVisibility.PUBLIC, blockedIds, pageable);
-            return mapPostPage(discoverPage, me);
+        // Tuong thich nguoc cho client cu dung offset page > 0 khong gui cursor
+        if ((cursor == null || cursor.isBlank()) && page > 0) {
+            Pageable pageable = buildPageable(page, safeSize);
+            if ("discover".equalsIgnoreCase(scope)) {
+                Page<Post> discoverPage = postRepository.findDiscoverFeed(
+                        PostVisibility.PUBLIC, blockedIds, pageable);
+                return mapPostPage(discoverPage, me);
+            }
+            List<UUID> friendIds = nonEmptyOrSentinel(snapshot.friendIds());
+            List<UUID> followingIds = nonEmptyOrSentinel(snapshot.followingIds());
+            Page<Post> feedPage = postRepository.findFollowingFeed(
+                    me, friendIds, followingIds, blockedIds,
+                    FRIEND_FEED_VISIBILITIES, FOLLOWING_FEED_VISIBILITIES, pageable);
+            return mapPostPage(feedPage, me);
         }
 
+        FeedCursor decoded = FeedCursor.decode(cursor);
+        Pageable fetchLimit = PageRequest.of(0, safeSize + 1);
+        List<Post> rows;
+
+        if ("discover".equalsIgnoreCase(scope)) {
+            rows = decoded == null
+                    ? postRepository.findDiscoverFeedFirstPage(PostVisibility.PUBLIC, blockedIds, fetchLimit)
+                    : postRepository.findDiscoverFeedAfterCursor(
+                            PostVisibility.PUBLIC, blockedIds, decoded.createdAt(), decoded.id(), fetchLimit);
+        } else {
+            List<UUID> friendIds = nonEmptyOrSentinel(snapshot.friendIds());
+            List<UUID> followingIds = nonEmptyOrSentinel(snapshot.followingIds());
+            rows = decoded == null
+                    ? postRepository.findFollowingFeedFirstPage(
+                            me, friendIds, followingIds, blockedIds,
+                            FRIEND_FEED_VISIBILITIES, FOLLOWING_FEED_VISIBILITIES, fetchLimit)
+                    : postRepository.findFollowingFeedAfterCursor(
+                            me, friendIds, followingIds, blockedIds,
+                            FRIEND_FEED_VISIBILITIES, FOLLOWING_FEED_VISIBILITIES,
+                            decoded.createdAt(), decoded.id(), fetchLimit);
+        }
+
+        return mapPostCursorSlice(rows, safeSize, me);
+    }
+
+    @Transactional(readOnly = true)
+    public PagedResponse<PostResponse> searchPosts(UUID me, String rawQuery, String scope, String cursor, int size) {
+        int safeSize = Math.min(Math.max(size, 1), 50);
+        String query = rawQuery != null ? rawQuery.trim() : "";
+        if (query.isEmpty()) {
+            return PagedResponse.cursor(List.of(), safeSize, false, null);
+        }
+        if (query.length() > 200) {
+            query = query.substring(0, 200);
+        }
+
+        FeedCursor decoded = FeedCursor.decode(cursor);
+        SocialGraphSnapshot snapshot = socialServiceClient.getGraphSnapshot(me);
+        List<UUID> blockedIds = nonEmptyOrSentinel(snapshot.blockedIds());
         List<UUID> friendIds = nonEmptyOrSentinel(snapshot.friendIds());
         List<UUID> followingIds = nonEmptyOrSentinel(snapshot.followingIds());
+        String containsPattern = "%" + escapeLike(query) + "%";
+        int limit = safeSize + 1;
 
-        Page<Post> feedPage = postRepository.findFollowingFeed(
-                me,
-                friendIds,
-                followingIds,
-                blockedIds,
-                FRIEND_FEED_VISIBILITIES,
-                FOLLOWING_FEED_VISIBILITIES,
-                pageable);
-        return mapPostPage(feedPage, me);
+        List<Post> rows;
+        if ("following".equalsIgnoreCase(scope)) {
+            rows = decoded == null
+                    ? postRepository.searchFollowingVisiblePostsFirstPage(
+                            query, containsPattern, me, friendIds, followingIds, blockedIds, limit)
+                    : postRepository.searchFollowingVisiblePostsAfterCursor(
+                            query, containsPattern, me, friendIds, followingIds, blockedIds,
+                            decoded.createdAt(), decoded.id(), limit);
+        } else {
+            rows = decoded == null
+                    ? postRepository.searchAllVisiblePostsFirstPage(
+                            query, containsPattern, me, friendIds, followingIds, blockedIds, limit)
+                    : postRepository.searchAllVisiblePostsAfterCursor(
+                            query, containsPattern, me, friendIds, followingIds, blockedIds,
+                            decoded.createdAt(), decoded.id(), limit);
+        }
+
+        return mapPostCursorSlice(rows, safeSize, me);
     }
 
     @Transactional
@@ -291,6 +354,31 @@ public class ContentService {
                 .map(p -> PostResponse.from(p, viewerId, likedIds.contains(p.getId())))
                 .toList();
         return PagedResponse.from(page, mapped);
+    }
+
+    private PagedResponse<PostResponse> mapPostCursorSlice(List<Post> fetched, int safeSize, UUID viewerId) {
+        boolean hasNext = fetched.size() > safeSize;
+        List<Post> slice = hasNext ? fetched.subList(0, safeSize) : fetched;
+        if (slice.isEmpty()) {
+            return PagedResponse.cursor(List.of(), safeSize, false, null);
+        }
+
+        List<UUID> postIds = slice.stream().map(Post::getId).toList();
+        Set<UUID> likedIds = reactionRepository.findLikedPostIds(viewerId, postIds);
+
+        List<PostResponse> mapped = slice.stream()
+                .map(p -> PostResponse.from(p, viewerId, likedIds.contains(p.getId())))
+                .toList();
+
+        Post last = slice.get(slice.size() - 1);
+        String nextCursor = hasNext ? FeedCursor.encode(last.getCreatedAt(), last.getId()) : null;
+        return PagedResponse.cursor(mapped, safeSize, hasNext, nextCursor);
+    }
+
+    private String escapeLike(String raw) {
+        return raw.replace("!", "!!")
+                .replace("%", "!%")
+                .replace("_", "!_");
     }
 
     private Pageable buildPageable(int page, int size) {

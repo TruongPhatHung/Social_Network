@@ -6,6 +6,7 @@ import { LoginPage } from './pages/LoginPage';
 import { RegisterPage } from './pages/RegisterPage';
 import { OnboardingPage } from './pages/OnboardingPage';
 import { FeedPage } from './pages/FeedPage';
+import { SearchPage } from './pages/SearchPage';
 import { ProfilePage } from './pages/ProfilePage';
 import { FriendsPage } from './pages/FriendsPage';
 import { SettingsPage } from './pages/SettingsPage';
@@ -22,6 +23,7 @@ const router = createBrowserRouter([
         children: [
           { path: '/onboarding', element: <OnboardingPage /> },
           { path: '/feed', element: <FeedPage /> },
+          { path: '/search', element: <SearchPage /> },
           { path: '/profile', element: <ProfilePage /> },
           { path: '/friends', element: <FriendsPage /> },
           { path: '/users/:id', element: <ProfilePage /> },
