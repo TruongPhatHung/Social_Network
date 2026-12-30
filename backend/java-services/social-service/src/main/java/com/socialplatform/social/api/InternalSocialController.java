@@ -13,6 +13,8 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.util.UUID;
 
 @RestController
@@ -47,7 +49,15 @@ public class InternalSocialController {
     }
 
     private void verifyInternalKey(String apiKey) {
-        if (apiKey == null || !apiKey.equals(internalApiKey)) {
+        if (internalApiKey == null || internalApiKey.isBlank() || apiKey == null || apiKey.isBlank()) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "INVALID_INTERNAL_KEY",
+                    "Không có quyền truy cập internal endpoint.");
+        }
+        boolean matched = MessageDigest.isEqual(
+                internalApiKey.getBytes(StandardCharsets.UTF_8),
+                apiKey.getBytes(StandardCharsets.UTF_8)
+        );
+        if (!matched) {
             throw new ApiException(HttpStatus.FORBIDDEN, "INVALID_INTERNAL_KEY",
                     "Không có quyền truy cập internal endpoint.");
         }

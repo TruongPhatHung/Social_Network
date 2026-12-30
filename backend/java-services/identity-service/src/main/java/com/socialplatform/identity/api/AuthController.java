@@ -2,6 +2,7 @@ package com.socialplatform.identity.api;
 
 import com.socialplatform.identity.api.dto.*;
 import com.socialplatform.identity.application.AuthService;
+import com.socialplatform.identity.security.IdentityPrincipal;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -9,8 +10,6 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
-
-import java.util.UUID;
 
 @RestController
 @RequestMapping("/api/v1/auth")
@@ -46,21 +45,26 @@ public class AuthController {
 
     @PostMapping("/logout")
     @SecurityRequirement(name = "bearerAuth")
-    public ResponseEntity<Void> logout(@Valid @RequestBody RefreshRequest request) {
-        authService.logout(request);
+    public ResponseEntity<Void> logout(
+            Authentication authentication,
+            @Valid @RequestBody RefreshRequest request) {
+        IdentityPrincipal principal = (IdentityPrincipal) authentication.getPrincipal();
+        authService.logout(principal.accountId(), request);
         return ResponseEntity.noContent().build();
     }
 
     @PostMapping("/logout-all")
     @SecurityRequirement(name = "bearerAuth")
     public ResponseEntity<Void> logoutAll(Authentication authentication) {
-        authService.logoutAll((UUID) authentication.getPrincipal());
+        IdentityPrincipal principal = (IdentityPrincipal) authentication.getPrincipal();
+        authService.logoutAll(principal.accountId());
         return ResponseEntity.noContent().build();
     }
 
     @GetMapping("/me")
     @SecurityRequirement(name = "bearerAuth")
     public ResponseEntity<AccountMeResponse> me(Authentication authentication) {
-        return ResponseEntity.ok(authService.getCurrentAccount((UUID) authentication.getPrincipal()));
+        IdentityPrincipal principal = (IdentityPrincipal) authentication.getPrincipal();
+        return ResponseEntity.ok(authService.getCurrentAccount(principal.accountId()));
     }
 }

@@ -1,6 +1,7 @@
 package com.socialplatform.user.security;
 
 import io.jsonwebtoken.Claims;
+import io.jsonwebtoken.JwtException;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.Keys;
 import jakarta.servlet.FilterChain;
@@ -38,7 +39,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             throws ServletException, IOException {
         String authHeader = request.getHeader("Authorization");
         if (authHeader != null && authHeader.startsWith("Bearer ")) {
-            String token = authHeader.substring(7);
+            String token = authHeader.substring(7).trim();
             try {
                 Claims claims = Jwts.parser()
                         .verifyWith(signingKey)
@@ -47,15 +48,21 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                         .parseSignedClaims(token)
                         .getPayload();
 
-                UUID userId = UUID.fromString(claims.getSubject());
-                String username = String.valueOf(claims.get("username"));
-                String role = String.valueOf(claims.get("role"));
+                String tokenType = claims.get("type", String.class);
+                String role = claims.get("role", String.class);
+                if ("ACCESS".equalsIgnoreCase(tokenType) && role != null && !role.isBlank()) {
+                    UUID userId = UUID.fromString(claims.getSubject());
+                    String username = claims.get("username", String.class);
+                    String normalizedRole = role.trim().toUpperCase();
 
-                var principal = new AuthenticatedUser(userId, username, role);
-                var authority = new SimpleGrantedAuthority("ROLE_" + role);
-                var authentication = new UsernamePasswordAuthenticationToken(principal, null, List.of(authority));
-                SecurityContextHolder.getContext().setAuthentication(authentication);
-            } catch (Exception ignored) {
+                    var principal = new AuthenticatedUser(userId, username != null ? username : "", normalizedRole);
+                    var authority = new SimpleGrantedAuthority("ROLE_" + normalizedRole);
+                    var authentication = new UsernamePasswordAuthenticationToken(principal, null, List.of(authority));
+                    SecurityContextHolder.getContext().setAuthentication(authentication);
+                } else {
+                    SecurityContextHolder.clearContext();
+                }
+            } catch (JwtException | IllegalArgumentException ex) {
                 SecurityContextHolder.clearContext();
             }
         }

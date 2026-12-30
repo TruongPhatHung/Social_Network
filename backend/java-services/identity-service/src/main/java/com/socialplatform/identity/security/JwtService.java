@@ -29,7 +29,7 @@ public class JwtService {
         this.accessExpirationSeconds = accessExpirationSeconds;
     }
 
-    public String generateAccessToken(Account account) {
+    public String generateAccessToken(Account account, boolean mfaVerified) {
         Instant now = Instant.now();
         Instant expiresAt = now.plusSeconds(accessExpirationSeconds);
 
@@ -37,8 +37,11 @@ public class JwtService {
                 .id(UUID.randomUUID().toString())
                 .issuer(issuer)
                 .subject(account.getId().toString())
+                .claim("type", "ACCESS")
                 .claim("username", account.getUsername())
                 .claim("role", account.getRole().name())
+                .claim("ver", account.getTokenVersion())
+                .claim("mfa", mfaVerified)
                 .issuedAt(Date.from(now))
                 .expiration(Date.from(expiresAt))
                 .signWith(signingKey)

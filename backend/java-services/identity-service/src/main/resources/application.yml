@@ -8,6 +8,11 @@ spring:
     url: jdbc:postgresql://${IDENTITY_DB_HOST:127.0.0.1}:${IDENTITY_DB_PORT:5433}/${IDENTITY_DB_NAME:social_identity_dev}?sslmode=disable
     username: ${IDENTITY_DB_USER:identity_app}
     password: ${IDENTITY_DB_PASSWORD:change_me_identity_password}
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
   jpa:
     open-in-view: false
     hibernate:
@@ -26,8 +31,20 @@ management:
         include: health,info
 
 app:
+  env: ${APP_ENV:local}
   jwt:
     issuer: ${JWT_ISSUER:social-platform-identity}
     secret: ${JWT_SECRET:change_me_super_secret_jwt_key_at_least_32_chars_long}
     access-expiration-seconds: ${JWT_ACCESS_EXPIRATION_SECONDS:900}
     refresh-expiration-seconds: ${JWT_REFRESH_EXPIRATION_SECONDS:604800}
+  security:
+    admin-2fa-required: ${AUTH_ADMIN_2FA_REQUIRED:false}
+    totp-issuer: ${TOTP_ISSUER:SocialPlatform}
+    totp-encryption-key: ${TOTP_ENCRYPTION_KEY:change_me_totp_encryption_key_at_least_32_chars}
+    mfa-challenge-ttl-seconds: ${MFA_CHALLENGE_TTL_SECONDS:300}
+  bootstrap:
+    super-admin:
+      enabled: ${BOOTSTRAP_SUPER_ADMIN_ENABLED:false}
+      email: ${BOOTSTRAP_SUPER_ADMIN_EMAIL:}
+      username: ${BOOTSTRAP_SUPER_ADMIN_USERNAME:}
+      password: ${BOOTSTRAP_SUPER_ADMIN_PASSWORD:}

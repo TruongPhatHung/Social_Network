@@ -21,6 +21,9 @@ public class RefreshTokenSession {
     @Column(name = "device_info", length = 255)
     private String deviceInfo;
 
+    @Column(name = "mfa_verified", nullable = false)
+    private boolean mfaVerified;
+
     @Column(name = "expires_at", nullable = false)
     private Instant expiresAt;
 
@@ -33,11 +36,12 @@ public class RefreshTokenSession {
     protected RefreshTokenSession() {
     }
 
-    public RefreshTokenSession(UUID accountId, String tokenHash, String deviceInfo, Instant expiresAt) {
+    public RefreshTokenSession(UUID accountId, String tokenHash, String deviceInfo, Instant expiresAt, boolean mfaVerified) {
         this.id = UUID.randomUUID();
         this.accountId = accountId;
         this.tokenHash = tokenHash;
         this.deviceInfo = deviceInfo;
+        this.mfaVerified = mfaVerified;
         this.expiresAt = expiresAt;
         this.createdAt = Instant.now();
     }
@@ -46,6 +50,7 @@ public class RefreshTokenSession {
     public UUID getAccountId() { return accountId; }
     public String getTokenHash() { return tokenHash; }
     public String getDeviceInfo() { return deviceInfo; }
+    public boolean isMfaVerified() { return mfaVerified; }
     public Instant getExpiresAt() { return expiresAt; }
     public Instant getRevokedAt() { return revokedAt; }
     public Instant getCreatedAt() { return createdAt; }
