@@ -47,6 +47,19 @@ public class Post {
     @Column(name = "comment_count", nullable = false)
     private int commentCount;
 
+    @Enumerated(EnumType.STRING)
+    @Column(name = "moderation_status", nullable = false, length = 20)
+    private ModerationStatus moderationStatus = ModerationStatus.ACTIVE;
+
+    @Column(name = "moderated_at")
+    private Instant moderatedAt;
+
+    @Column(name = "moderated_by")
+    private UUID moderatedBy;
+
+    @Column(name = "moderation_reason", columnDefinition = "text")
+    private String moderationReason;
+
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
 
@@ -72,52 +85,37 @@ public class Post {
         this.mediaUrls = sanitizeMediaUrls(mediaUrls);
         this.likeCount = 0;
         this.commentCount = 0;
+        this.moderationStatus = ModerationStatus.ACTIVE;
         this.createdAt = now;
         this.updatedAt = now;
     }
 
-    public UUID getId() {
-        return id;
-    }
-
-    public UUID getAuthorId() {
-        return authorId;
-    }
-
-    public String getContent() {
-        return content;
-    }
-
-    public PostVisibility getVisibility() {
-        return visibility;
-    }
-
-    public List<String> getMediaUrls() {
-        return mediaUrls;
-    }
-
-    public int getLikeCount() {
-        return likeCount;
-    }
-
-    public int getCommentCount() {
-        return commentCount;
-    }
-
-    public Instant getCreatedAt() {
-        return createdAt;
-    }
-
-    public Instant getUpdatedAt() {
-        return updatedAt;
-    }
-
-    public Instant getDeletedAt() {
-        return deletedAt;
-    }
+    public UUID getId() { return id; }
+    public UUID getAuthorId() { return authorId; }
+    public String getContent() { return content; }
+    public PostVisibility getVisibility() { return visibility; }
+    public List<String> getMediaUrls() { return mediaUrls; }
+    public int getLikeCount() { return likeCount; }
+    public int getCommentCount() { return commentCount; }
+    public ModerationStatus getModerationStatus() { return moderationStatus; }
+    public Instant getModeratedAt() { return moderatedAt; }
+    public UUID getModeratedBy() { return moderatedBy; }
+    public String getModerationReason() { return moderationReason; }
+    public Instant getCreatedAt() { return createdAt; }
+    public Instant getUpdatedAt() { return updatedAt; }
+    public Instant getDeletedAt() { return deletedAt; }
 
     public boolean isDeleted() {
         return deletedAt != null;
+    }
+
+    public void applyModeration(ModerationStatus newStatus, UUID moderatorId, String reason) {
+        Instant now = Instant.now();
+        this.moderationStatus = newStatus != null ? newStatus : ModerationStatus.ACTIVE;
+        this.moderatedAt = now;
+        this.moderatedBy = moderatorId;
+        this.moderationReason = reason;
+        this.updatedAt = now;
     }
 
     public void update(String newContent, PostVisibility newVisibility) {

@@ -43,6 +43,28 @@ spring:
                 redis-rate-limiter.burstCapacity: 20
                 redis-rate-limiter.requestedTokens: 1
                 key-resolver: "#{@ipKeyResolver}"
+        - id: moderation-admin-service
+          uri: ${MODERATION_SERVICE_URL:http://localhost:8086}
+          predicates:
+            - Path=/api/v1/admin/moderation,/api/v1/admin/moderation/**
+          filters:
+            - name: RequestRateLimiter
+              args:
+                redis-rate-limiter.replenishRate: 15
+                redis-rate-limiter.burstCapacity: 30
+                redis-rate-limiter.requestedTokens: 1
+                key-resolver: "#{@ipKeyResolver}"
+        - id: moderation-user-service
+          uri: ${MODERATION_SERVICE_URL:http://localhost:8086}
+          predicates:
+            - Path=/api/v1/reports,/api/v1/reports/**,/api/v1/appeals,/api/v1/appeals/**
+          filters:
+            - name: RequestRateLimiter
+              args:
+                redis-rate-limiter.replenishRate: 15
+                redis-rate-limiter.burstCapacity: 30
+                redis-rate-limiter.requestedTokens: 1
+                key-resolver: "#{@ipKeyResolver}"
         - id: identity-admin-service
           uri: ${IDENTITY_SERVICE_URL:http://localhost:8081}
           predicates:

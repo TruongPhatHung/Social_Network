@@ -16,18 +16,42 @@ import java.util.UUID;
 
 public interface PostRepository extends JpaRepository<Post, UUID> {
 
-    Optional<Post> findByIdAndDeletedAtIsNull(UUID id);
+    @Query("""
+            SELECT p FROM Post p
+             WHERE p.id = :id
+               AND p.deletedAt IS NULL
+               AND p.moderationStatus = com.socialplatform.content.domain.ModerationStatus.ACTIVE
+            """)
+    Optional<Post> findByIdAndDeletedAtIsNull(@Param("id") UUID id);
 
-    Page<Post> findByAuthorIdAndDeletedAtIsNullOrderByCreatedAtDesc(UUID authorId, Pageable pageable);
+    @Query("""
+            SELECT p FROM Post p
+             WHERE p.authorId = :authorId
+               AND p.deletedAt IS NULL
+               AND p.moderationStatus = com.socialplatform.content.domain.ModerationStatus.ACTIVE
+             ORDER BY p.createdAt DESC
+            """)
+    Page<Post> findByAuthorIdAndDeletedAtIsNullOrderByCreatedAtDesc(
+            @Param("authorId") UUID authorId,
+            Pageable pageable);
 
+    @Query("""
+            SELECT p FROM Post p
+             WHERE p.authorId = :authorId
+               AND p.deletedAt IS NULL
+               AND p.moderationStatus = com.socialplatform.content.domain.ModerationStatus.ACTIVE
+               AND p.visibility IN :visibilities
+             ORDER BY p.createdAt DESC
+            """)
     Page<Post> findByAuthorIdAndDeletedAtIsNullAndVisibilityInOrderByCreatedAtDesc(
-            UUID authorId,
-            Collection<PostVisibility> visibilities,
+            @Param("authorId") UUID authorId,
+            @Param("visibilities") Collection<PostVisibility> visibilities,
             Pageable pageable);
 
     @Query("""
             SELECT p FROM Post p
              WHERE p.deletedAt IS NULL
+               AND p.moderationStatus = com.socialplatform.content.domain.ModerationStatus.ACTIVE
                AND p.authorId NOT IN :blockedIds
                AND (
                     p.authorId = :viewerId
@@ -48,6 +72,7 @@ public interface PostRepository extends JpaRepository<Post, UUID> {
     @Query("""
             SELECT p FROM Post p
              WHERE p.deletedAt IS NULL
+               AND p.moderationStatus = com.socialplatform.content.domain.ModerationStatus.ACTIVE
                AND p.visibility = :publicVisibility
                AND p.authorId NOT IN :blockedIds
              ORDER BY p.createdAt DESC, p.id DESC
@@ -62,6 +87,7 @@ public interface PostRepository extends JpaRepository<Post, UUID> {
     @Query("""
             SELECT p FROM Post p
              WHERE p.deletedAt IS NULL
+               AND p.moderationStatus = com.socialplatform.content.domain.ModerationStatus.ACTIVE
                AND p.authorId NOT IN :blockedIds
                AND (
                     p.authorId = :viewerId
@@ -82,6 +108,7 @@ public interface PostRepository extends JpaRepository<Post, UUID> {
     @Query("""
             SELECT p FROM Post p
              WHERE p.deletedAt IS NULL
+               AND p.moderationStatus = com.socialplatform.content.domain.ModerationStatus.ACTIVE
                AND p.authorId NOT IN :blockedIds
                AND (
                     p.authorId = :viewerId
@@ -108,6 +135,7 @@ public interface PostRepository extends JpaRepository<Post, UUID> {
     @Query("""
             SELECT p FROM Post p
              WHERE p.deletedAt IS NULL
+               AND p.moderationStatus = com.socialplatform.content.domain.ModerationStatus.ACTIVE
                AND p.visibility = :publicVisibility
                AND p.authorId NOT IN :blockedIds
              ORDER BY p.createdAt DESC, p.id DESC
@@ -120,6 +148,7 @@ public interface PostRepository extends JpaRepository<Post, UUID> {
     @Query("""
             SELECT p FROM Post p
              WHERE p.deletedAt IS NULL
+               AND p.moderationStatus = com.socialplatform.content.domain.ModerationStatus.ACTIVE
                AND p.visibility = :publicVisibility
                AND p.authorId NOT IN :blockedIds
                AND (
@@ -135,12 +164,13 @@ public interface PostRepository extends JpaRepository<Post, UUID> {
             @Param("cursorId") UUID cursorId,
             Pageable pageable);
 
-    // ---- Full-Text + Trigram Post Search with Visibility & Block Filter ----
+    // ---- Full-Text + Trigram Post Search with Visibility, Block & Moderation Filter ----
 
     @Query(value = """
             SELECT p.*
               FROM posts p
              WHERE p.deleted_at IS NULL
+               AND p.moderation_status = 'ACTIVE'
                AND p.author_id NOT IN (:blockedIds)
                AND (
                     p.author_id = :viewerId
@@ -168,6 +198,7 @@ public interface PostRepository extends JpaRepository<Post, UUID> {
             SELECT p.*
               FROM posts p
              WHERE p.deleted_at IS NULL
+               AND p.moderation_status = 'ACTIVE'
                AND p.author_id NOT IN (:blockedIds)
                AND (
                     p.author_id = :viewerId
@@ -201,6 +232,7 @@ public interface PostRepository extends JpaRepository<Post, UUID> {
             SELECT p.*
               FROM posts p
              WHERE p.deleted_at IS NULL
+               AND p.moderation_status = 'ACTIVE'
                AND p.author_id NOT IN (:blockedIds)
                AND (
                     p.author_id = :viewerId
@@ -227,6 +259,7 @@ public interface PostRepository extends JpaRepository<Post, UUID> {
             SELECT p.*
               FROM posts p
              WHERE p.deleted_at IS NULL
+               AND p.moderation_status = 'ACTIVE'
                AND p.author_id NOT IN (:blockedIds)
                AND (
                     p.author_id = :viewerId
